@@ -1290,9 +1290,9 @@ class _SuggestionsState extends State<Suggestions> {
           decoration: InputDecoration(
             labelText: widget.title,
             border: InputBorder.none,
-            prefixIcon: Icon(
-              widget.title == 'Дом' ? Icons.home_outlined : Icons.search,
-            ),
+            prefixIcon: widget.title == 'Дом'
+                ? const Icon(Icons.home_outlined)
+                : null,
             suffixIcon: widget.title == 'Город и улица'
                 ? IconButton(
                     tooltip: 'Источник адресов',
