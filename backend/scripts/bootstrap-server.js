@@ -17,7 +17,7 @@ try{
   await mkdir(path.join(root,'.data'),{recursive:true,mode:0o700});
   // Persist before transaction so a disk error cannot strand unrecorded credentials.
   const access=path.join(root,'.data','server-access.txt');
-  await writeFile(access,`SERVER PREVIEW — KEEP PRIVATE\n\n${config.origin}/platform\nLogin: ${adminEmail}\nPassword: ${adminPassword}\n\n${config.origin}/business\nLogin: ${ownerEmail}\nPassword: ${ownerPassword}\n\nFirst login requires setting up an authenticator (2FA).\nThese identifiers do not receive email. No live payments/orders.\n`,{flag:'wx',mode:0o600});
+  await writeFile(access,`SERVER PREVIEW — KEEP PRIVATE\n\n${config.origin}/business\nLogin: ${adminEmail}\nPassword: ${adminPassword}\n\n${config.origin}/business\nLogin: ${ownerEmail}\nPassword: ${ownerPassword}\n\nSign in using your account password.\nThese identifiers do not receive email. No live payments/orders.\n`,{flag:'wx',mode:0o600});
   await seed(db,{adminPassword,ownerPassword,adminEmail,ownerEmail});
   console.log('Server initialized; access details saved privately in backend/.data/server-access.txt');
 }finally{await db.close();}

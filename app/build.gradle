@@ -9,11 +9,11 @@ android {
         main.assets.srcDirs = [rootProject.file('shared')]
     }
     defaultConfig {
-        applicationId 'ru.unagi.mobile'
+        applicationId 'ru.unagi.mobile.preview'
         minSdk 26
         targetSdk 36
-        versionCode 1
-        versionName '0.1.0-demo'
+        versionCode 203
+        versionName '0.4.189-preview'
     }
     buildTypes {
         release {
@@ -23,5 +23,21 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies { implementation 'com.google.firebase:firebase-messaging:24.1.2' }
+
+// Optional public Android client configuration; server credentials stay outside the APK.
+def googleConfig = file('google-services.json')
+if (googleConfig.exists()) {
+    def cfg = new groovy.json.JsonSlurper().parse(googleConfig)
+    def client = cfg.client.find { it.client_info.android_client_info.package_name == android.defaultConfig.applicationId }
+    if (!client) throw new GradleException('Missing Firebase Android client for this applicationId')
+    android.defaultConfig {
+        resValue 'string','google_app_id',client.client_info.mobilesdk_app_id
+        resValue 'string','google_api_key',client.api_key[0].current_key
+        resValue 'string','gcm_defaultSenderId',cfg.project_info.project_number
+        resValue 'string','project_id',cfg.project_info.project_id
     }
 }

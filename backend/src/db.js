@@ -1,6 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import pg from 'pg';
-import { readFile,mkdir } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
+import { migrate } from './migrations.js';
 
 export async function database(config) {
   let adapter;
@@ -22,7 +23,8 @@ export async function database(config) {
     const local = await PGlite.create(config.dataDir);
     adapter = { query: (sql, params = []) => local.query(sql, params), exec: sql => local.exec(sql), transaction: fn => local.transaction(fn), close: () => local.close() };
   }
-  await adapter.exec(await readFile(new URL('../sql/001-schema.sql', import.meta.url), 'utf8'));
+  try { await migrate(adapter); }
+  catch (error) { await adapter.close(); throw error; }
   return adapter;
 }
 

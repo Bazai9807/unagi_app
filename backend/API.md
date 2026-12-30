@@ -30,6 +30,8 @@
 - `GET /themes/:brand`, `PUT /themes/:brand`: `{ revision, data: theme }`
 - `POST /themes/:brand/publish`: `{ revision, restoreVersion? }`
 - `GET /orders?mode=sandbox|live`, `GET /orders/:id`
+- `GET /orders?mode=live&page=1&preorders=yes&dateBy=delivery&from=2026-12-31&to=2026-12-31` — постраничная выдача по 20 строк. Обе границы периода включены по Москве. `dateBy=created` выбирает дату создания, `delivery` — дату доставки либо самовывоза. Для `preorders=yes` по умолчанию используется получение и показываются только действующие предзаказы. Явный список `statuses` через запятую заменяет отбор по активным статусам.
+- `GET /order-import-status` — точки с ошибкой или задержкой синхронизации, с полями `branch`, `synced`, `failed`. Пустой массив означает отсутствие предупреждений.
 - `POST /orders/sandbox` — тело ниже; заголовок `Idempotency-Key` обязателен.
 - `POST /orders/:id/action`: `{ revision, action, reason }`; только sandbox.
 - `GET /reports?from=YYYY-MM-DD&to=YYYY-MM-DD&mode=sandbox|live&brandId=...&format=json|csv`

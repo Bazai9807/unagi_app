@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {database} from '../src/db.js';
+import {id,seal} from '../src/security.js';
+import {reports} from '../src/reports.js';
+import {adminOrders} from '../src/admin-orders.js';
+
+test('admin pagination isolates tenants and combines multiple statuses, dates and exact number',async t=>{
+ const db=await database({dataDir:'memory://'});t.after(()=>db.close());const key='ab'.repeat(32);
+ await db.query("INSERT INTO tenants(id,name,email) VALUES('a','A','a@a.a'),('b','B','b@b.b')");
+ for(let n=0;n<45;n++){const uuid=id();await db.query(`INSERT INTO orders(id,tenant_id,brand_id,branch_id,idempotency_key,request_hash,status,payment_status,mode,data,total,created_at) VALUES($1,$2,'brand','point',$1,'x',$3,'paid','live',$4,100,'2026-12-23T12:00:00+03:00')`,[uuid,n===44?'b':'a',n%2?'ready':'closed',JSON.stringify({number:n,fulfillment:'delivery',brandName:'Brand',branchName:'Point',methodName:'Cash',refunded:n===3?25:0,lines:[{productId:n===3?'special':'regular',name:'Dish',sum:50,quantity:1}],guestDetails:seal({name:'Guest',phone:'+79990000001',address:'Address'},key)})]);}
+ const first=await adminOrders(db,'a',{page:1},key);assert.equal(first.total,44);assert.equal(first.pages,3);assert.equal(first.orders.length,20);assert.equal(first.orders[0].customer.name,'Guest');assert.equal(first.orders[0].customer.phone,'+79990000001');
+ const second=await adminOrders(db,'a',{page:2},key);assert(!second.orders.some(x=>first.orders.some(y=>x.id===y.id)));
+ const last=await adminOrders(db,'a',{page:99},key);assert.equal(last.page,3);assert.equal(last.orders.length,4);
+ const filtered=await adminOrders(db,'a',{page:1,statuses:'ready,closed',number:'3',from:'2026-12-23',to:'2026-12-23',payment:'paid',branch:'point',fulfillment:'delivery'},key);assert.equal(filtered.total,1);assert.equal(filtered.orders[0].data.number,3);
+ assert.equal((await adminOrders(db,'a',{page:1,statuses:'ready'},key)).total,22);
+ assert.equal((await adminOrders(db,'a',{page:1,number:'44'},key)).total,0);
+ assert.equal((await adminOrders(db,'a',{page:1,to:'2026-12-22'},key)).total,0);
+ const drill=await adminOrders(db,'a',{page:1,brandName:'Brand',branchName:'Point',methodName:'Cash',hour:'12',productId:'special',statuses:'ready',from:'2026-12-23',to:'2026-12-23'},key);assert.equal(drill.total,1);assert.equal(drill.totalMinor,100);assert.equal(drill.productTotalMinor,50);
+ assert.equal((await adminOrders(db,'a',{page:1,hour:'11'},key)).total,0);
+ const refund=await adminOrders(db,'a',{page:1,refunds:'yes'},key);assert.equal(refund.total,1);assert.equal(refund.refundMinor,25);
+ await db.query("UPDATE orders SET status='cancelled',data=data||jsonb_build_object('cancellationReason',CASE WHEN data->>'number'='0' THEN 'Перенос на другую точку' ELSE 'Отказ клиента' END) WHERE tenant_id='a' AND data->>'number' IN ('0','1')");
+ const transferred=await adminOrders(db,'a',{statuses:'transferred'},key);assert.equal(transferred.total,1);assert.equal(transferred.orders[0].status,'transferred');
+ assert.equal((await adminOrders(db,'a',{statuses:'cancelled'},key)).total,1);
+ const report=reports((await db.query("SELECT * FROM orders WHERE tenant_id='a'")).rows);assert.equal(report.summary.cancelled,1);assert.equal(report.summary.transferred,1);
+ await assert.rejects(()=>adminOrders(db,'a',{page:1,statuses:'bad'},key));
+});
+
+test('preorders use Moscow pickup or delivery time, active by default, independently of creation',async t=>{
+  const db=await database({dataDir:'memory://'});t.after(()=>db.close());
+  await db.query("INSERT INTO tenants(id,name,email) VALUES('a','A','a@b.c')");
+  for(const [n,status,preorder,due] of [[1,'ready',true,'2026-12-30T21:00Z'],[2,'unconfirmed',true,'2026-12-31T20:59Z'],[3,'ready',true,'2026-12-31T21:00Z'],[4,'cancelled',true,'2026-12-31T12:00Z'],[5,'accepted',false,'2026-12-31T16:00Z']]){
+    await db.query(`INSERT INTO orders(id,tenant_id,brand_id,branch_id,idempotency_key,request_hash,status,payment_status,mode,data,total,created_at)
+      VALUES($1,'a','b','point',$1,'x',$2,'unpaid','live',$3,100,'2026-12-22T12:00:00+03:00')`,[id(),status,JSON.stringify({number:n,preorder,promisedAt:Date.parse(due),fulfillment:n===1?'pickup':'delivery'})]);
+  }
+  const filters={preorders:'yes',from:'2026-12-31',to:'2026-12-31'};
+  const list=async q=>(await adminOrders(db,'a',{...filters,...q},'')).orders.map(x=>x.data.number);
+  assert.deepEqual(await list({}),[1,2]);
+  assert.deepEqual(await list({statuses:'cancelled'}),[4]);
+  assert.deepEqual(await list({fulfillment:'pickup'}),[1]);
+  assert.deepEqual(await list({dateBy:'created'}),[]);
+  assert.deepEqual(await list({dateBy:'delivery',preorders:undefined}),[1,4,5,2]);
+});

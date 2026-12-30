@@ -1,0 +1,84 @@
+import {orderDetails,refreshDetails} from './order-details.js';
+import {one,rows,record} from './db.js';
+import {unseal} from './security.js';
+import {iikoRead} from './providers.js';
+import {EventEmitter} from 'node:events';
+
+const changes=new EventEmitter();
+export function changed(row){changes.emit(row.tenant_id+'/'+row.customer_id);}
+export function fulfillmentTime(value){
+  if(typeof value!=='string'||!/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(\.\d+)?$/.test(value))return null;
+  // All supported branches currently use Europe/Moscow.
+  const millis=Date.parse(value.replace(' ','T')+'+03:00');
+  return Number.isFinite(millis)?millis:null;
+}
+export function summary(row,now=Date.now()){
+  const d=row.data,ready=row.status==='ready'&&d.fulfillment==='pickup';
+  const active=!['closed','cancelled','delivered','rejected'].includes(row.status);
+  const due=active&&!ready?(d.promisedAt||d.estimatedAt||null):null;
+  return {id:row.id,status:row.status,number:d.number||row.id.slice(0,8),branch:d.branchName,mode:d.fulfillment,
+    phone:row.phone||'',due,estimate:!d.promisedAt,active,late:!!due&&due<now,
+    stale:active&&(!d.checkedAt||now-d.checkedAt>90000)};
+}
+const selection=`SELECT o.*,b.data->>'contactPhone' AS phone FROM orders o LEFT JOIN records b
+  ON b.tenant_id=o.tenant_id AND b.kind='branch' AND b.id=o.branch_id WHERE o.mode='live'`;
+const active="o.status NOT IN ('cancelled','rejected','delivered','closed')";
+async function snapshot(db,c,key){
+  const found=await rows(db,selection+` AND o.tenant_id=$1 AND o.customer_id=$2 AND
+    (${active} OR o.updated_at>now()-interval '6 hours') ORDER BY (${active}) DESC,o.created_at DESC LIMIT 10`,[c.tenant_id,c.customer_id]);
+  const orders=found.map(r=>{
+    const item=summary(r);
+    return item.active?{...item,address:orderDetails(r.data,key).address,total:r.total,method:r.data.methodName}:item;
+  });
+  return {orders,version:found.map(r=>r.id+':'+r.revision).join(',')};
+}
+export function registerTracking(app,db,config,apply){
+  app.get('/api/public/:tenant/orders/active',{preHandler:app.customer},async(req,reply)=>{
+    const customer=req.customer;
+    const data=await snapshot(db,customer,config.key);
+    if(!data.orders.some(o=>o.active)||!req.headers.authorization||req.headers['x-order-version']!==data.version)return data;
+    const key=customer.tenant_id+'/'+customer.customer_id;
+    await new Promise(resolve=>{
+      const timer=setTimeout(done,18000);
+      function done(){clearTimeout(timer);changes.off(key,done);reply.raw.off('close',done);resolve();}
+      changes.once(key,done);reply.raw.once('close',done);
+    });
+    await app.customer(req);
+    return snapshot(db,customer,config.key);
+  });
+  app.get('/api/admin/:tenant/delays',async req=>{
+    const tenant=await app.scope(req,['owner','manager','operator']);
+    const orders=await rows(db,selection+' AND o.tenant_id=$1 AND '+active,[tenant]);
+    return orders.map(r=>summary(r)).filter(r=>r.late&&!r.stale).map(({number,branch,due})=>({number,branch,due}));
+  });
+  if(!config.production)return;
+  let running;
+  const tick=()=>{if(!running)running=syncTracking(db,config,apply).catch(()=>console.warn('Tracking unavailable')).finally(()=>{running=null;});};
+  const timer=setInterval(tick,15000);timer.unref();tick();
+  app.addHook('onClose',async()=>{clearInterval(timer);await running;});
+}
+
+export async function syncTracking(db,config,apply){
+  const all=await rows(db,selection+` AND ${active} AND o.created_at>now()-interval '48 hours' ORDER BY o.created_at DESC`);
+  const batches=new Map();
+  for(const row of all){
+    const key=JSON.stringify([row.tenant_id,row.brand_id,row.data.organizationId]);
+    if(!batches.has(key))batches.set(key,[]);
+    batches.get(key).push(row);
+  }
+  for(const group of batches.values()){
+    const first=group[0],organizationId=first.data.organizationId;
+    try{
+      const integration=await record(db,first.tenant_id,'integration','iiko_'+first.brand_id);
+      const auth=unseal(integration.data.secret,config.key);
+      for(let i=0;i<group.length;i+=40){
+        const batch=group.slice(i,i+40);
+        const reply=await iikoRead('/api/1/deliveries/by_id',{organizationId,orderIds:batch.map(r=>r.id)},auth);
+        for(const row of batch){
+          const remote=reply.orders?.find(r=>r.organizationId===organizationId&&r.id===row.id&&r.creationStatus==='Success');
+          if(remote?.order)await apply(db,row,remote.order,refreshDetails(row.data,remote.order,config.key));
+        }
+      }
+    }catch{console.warn('Order tracking deferred',first.tenant_id,first.branch_id);}
+  }
+}

@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import Fastify from 'fastify';
+import {database,one} from '../src/db.js';
+import {registerPush,dispatch} from '../src/push.js';
+import {keyedHash} from '../src/security.js';
+
+test('push consent, targeting, live changes, scheduled cancellation and logout',async t=>{
+ const old=process.env.UNAGI_LOYALTY_EVENT_KEY;
+ process.env.UNAGI_LOYALTY_EVENT_KEY='k'.repeat(40);
+ t.after(()=>{if(old)process.env.UNAGI_LOYALTY_EVENT_KEY=old;else delete process.env.UNAGI_LOYALTY_EVENT_KEY;});
+ const db=await database({dataDir:'memory://'}),app=Fastify(),config={key:'ab'.repeat(32)};
+ t.after(async()=>{await app.close();await db.close();});
+ app.decorate('customer',async req=>{req.guestHash='s';});
+ app.decorate('scope',async()=> 'unagi');
+ registerPush(app,db,config);
+ await db.exec("INSERT INTO tenants(id,name,email) VALUES('unagi','demo','demo')");
+ const phone='+79000000000';
+ await db.query("INSERT INTO customers VALUES('c','unagi',$1,'hidden')",[keyedHash(phone,config.key)]);
+ await db.exec("INSERT INTO customer_sessions VALUES('s','unagi','c',now()+interval '1 day')");
+ const post=async(url,payload)=>{
+  const res=await app.inject({method:'POST',url,payload});
+  assert.equal(res.statusCode,200,res.body);return res.json();
+ };
+ const path='/api/admin/unagi/push',token='x'.repeat(64),sent=[];
+ const device=marketing=>post('/api/public/unagi/auth/push',{token,orders:true,loyalty:true,marketing});
+ const tick=()=>dispatch(db,config,async(value,data)=>{assert.equal(value,token);sent.push(data);return 'sent';});
+ const msg={title:'Hello',body:'Test',audience:'personal',phone};
+ await device(false);await post(path,msg);await tick();assert.equal(sent.length,0);
+ await device(true);await post(path,msg);await tick();await tick();assert.equal(sent.length,1);
+ const future=await post(path,{...msg,due:new Date(Date.now()+3600000).toISOString()});
+ await tick();await post(path+'/'+future.id+'/cancel',{});
+ await db.exec("UPDATE push_jobs SET due=now(); INSERT INTO orders VALUES('o','unagi','b','br','c','i','r','created','pending','live','{}',10); UPDATE orders SET status='ready'");
+ await tick();assert.equal(sent.length,2);assert.equal(sent[1].kind,'orders');
+ assert.equal(sent[1].order,'o');
+ const event={method:'POST',url:'/api/public/unagi/loyalty-events',payload:{phone,id:'unique',type:'credit',value:'100'}};
+ assert.equal((await app.inject(event)).statusCode,403);
+ event.headers={authorization:'Bearer '+process.env.UNAGI_LOYALTY_EVENT_KEY};
+ for(let i=0;i<2;i++)assert.equal((await app.inject(event)).statusCode,200);
+ await tick();await tick();assert.equal(sent.length,3);assert.equal(sent[2].kind,'loyalty');
+ const history=await app.inject({url:path});assert.equal(history.statusCode,200,history.body);
+ assert.equal(history.json().jobs.length,3);
+ await db.exec("DELETE FROM customer_sessions");assert.equal((await one(db,'SELECT count(*) n FROM push_devices')).n,0);
+});

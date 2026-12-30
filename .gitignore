@@ -21,3 +21,17 @@ xcuserdata/
 backend/.data/
 backend/.local-access.txt
 backend/coverage/
+
+google-services.json
+*firebase-adminsdk*.json
+.codex-attachments/
+.playwright-mcp/
+artifacts/
+*.apk
+*.aab
+*.p8
+*.pem
+*.key
+GoogleService-Info.plist
+*.xcuserdatad/
+*.local

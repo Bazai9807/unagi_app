@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="index, follow"><title>Удаление аккаунта — UNAGI</title>
+<link rel="stylesheet" href="/shop/account-deletion/style.css">
+<script src="/shop/account-deletion/app.js" defer></script>
+</head>
+<body>
+<header><a href="/shop/" aria-label="UNAGI — на главную"><img src="/shop/unagi-192.png" alt="UNAGI"></a></header>
+<main>
+<p class="eyebrow">UNAGI · помощь покупателю</p>
+<h1>Удаление аккаунта</h1>
+<p class="lead">Здесь можно запросить удаление аккаунта UNAGI и связанных с ним персональных данных из приложения и сайта.</p>
+<section class="card" aria-labelledby="steps"><h2 id="steps">Как отправить запрос</h2><ol><li>Укажите номер телефона, с которым входили в UNAGI.</li><li>Нажмите «Отправить запрос». Заявка поступит администратору ресторана.</li><li>Сотрудник свяжется с вами по указанному номеру, подтвердит, что аккаунт принадлежит вам, и сообщит о результате.</li></ol></section>
+<section class="card" aria-labelledby="form-title"><h2 id="form-title">Запрос на удаление</h2>
+<form id="deletion-form"><label for="phone">Номер телефона аккаунта *</label><input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="+7 999 123-45-67" required minlength="10" maxlength="30">
+<label for="name">Ваше имя</label><input id="name" name="name" autocomplete="name" maxlength="100" placeholder="Как к вам обращаться">
+<label for="comment">Комментарий (необязательно)</label><textarea id="comment" name="comment" rows="3" maxlength="500" placeholder="Уточните ваш запрос, если нужно"></textarea>
+<div class="trap" aria-hidden="true"><label for="website">Сайт</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
+<button id="submit" type="submit">Отправить запрос</button><p id="status" role="status" aria-live="polite"></p></form></section>
+<section class="details"><h2>Какие данные удаляются</h2><p>После подтверждения запроса удаляются данные профиля покупателя, сохранённые адреса и настройки аккаунта, если их хранение больше не требуется для выполнения заказа или по закону. Доступ к аккаунту прекращается.</p>
+<h2>Какие данные могут сохраниться</h2><p>Учётные документы по заказам, оплате и возвратам сохраняются не менее пяти лет после отчётного года, если это требуется для бухгалтерского учёта. Другие сведения о заказе могут сохраняться на период исполнения обязательств или разрешения спора. Состав сохраняемых данных, основание и конкретный срок сообщим при обработке запроса. Данные, переданные в iiko или платёжному оператору, обрабатываются этими сторонами по их правилам и применимому закону.</p>
+<h2>Срок обработки</h2><p>Мы рассмотрим запрос и ответим в течение 30 дней. Если потребуется подтвердить номер или завершить активный заказ, сообщим об этом отдельно. Само отправление формы не удаляет аккаунт автоматически.</p></section>
+<p class="help">Если вы больше не используете указанный номер, позвоните нам: <a href="tel:+78672289717">+7 8672 28-97-17</a>. Подробнее — в <a href="/shop/privacy/">политике конфиденциальности</a>.</p>
+</main><footer>© UNAGI · <a href="/shop/">Вернуться в меню</a></footer>
+</body></html>

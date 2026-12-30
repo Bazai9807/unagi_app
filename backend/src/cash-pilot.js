@@ -1,0 +1,182 @@
+import {z} from 'zod';
+import {one,record} from './db.js';
+import {destination} from './order-details.js';
+import {hash,id,need,unseal,seal} from './security.js';
+import {event} from './audit.js';
+import {paymentMappingId} from './payment-mappings.js';
+import {catalogItems} from './catalog-cart.js';
+import {verifyBasket} from './checkout-check.js';
+import {deliveryEstimate} from './delivery-zones.js';
+import {loyaltyItems} from './delivery-discounts.js';
+import {iikoRead,submitCashDelivery} from './providers.js';
+
+const tenant='unagi',brandId='unagi-1',method='unagi-1-cash';
+const input=z.object({
+  branchId:z.enum(['point-1','point-2','point-3']),revision:z.number().int().positive(),
+  items:catalogItems,mode:z.enum(['pickup','delivery']),totalMinor:z.number().int().positive().max(100000000),
+  addressId:z.string().regex(/^[a-f0-9]{16}$/).optional(),flat:z.string().trim().max(20).optional(),
+  cutlery:z.number().int().min(0).max(10),comment:z.string().trim().max(250).optional(),
+  key:z.string().uuid()
+}).strict();
+const eligible=(config,customer,branch)=>branch==='point-1'&&!!customer&&config.liveOrders===true;
+const result=row=>({id:row.id,status:row.status,totalMinor:row.total,number:row.data.number});
+export const states={Unconfirmed:'unconfirmed',WaitCooking:'accepted',ReadyForCooking:'accepted',
+  CookingStarted:'preparing',CookingCompleted:'ready',Waiting:'ready',OnWay:'delivering',
+  Delivered:'delivered',Closed:'closed',Cancelled:'cancelled'};
+
+export function openNow(point,now=new Date()){
+  const time=new Intl.DateTimeFormat('en-GB',{timeZone:point.timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);
+  const {opening:a,closing:b}=point;
+  return !!a&&!!b&&(a<b?time>=a&&time<b:time>=a||time<b);
+}
+
+export async function prepare(db,config,customer,channel,raw){
+  const x=input.parse(raw);
+  const guest=await one(db,'SELECT profile_encrypted,phone_encrypted FROM customers WHERE tenant_id=$1 AND id=$2',[tenant,customer]);
+  need(guest?.profile_encrypted,409,'Войдите заново и укажите имя и фамилию.');
+  const profile=unseal(guest.profile_encrypted,config.key);
+  const {estimate,unavailable,menu,branch,brand,credentials,stops}=await verifyBasket(db,config,tenant,{...x,brandId});
+  const p=branch.data,{organizationId,terminalGroupId}=p;
+  need(p.modes[x.mode],409,'Способ получения недоступен');
+  need(openNow(p),409,'Точка сейчас закрыта. Время работы '+p.opening+'–'+p.closing);
+  need(!unavailable.length,409,'Сейчас недоступны позиции или добавки: '+estimate.lines.filter(l=>unavailable.includes(l.id)).map(l=>l.name).join(', '));
+  const map=(await record(db,tenant,'paymentMapping',paymentMappingId(x.branchId,method)))?.data;
+  const payment=(await record(db,tenant,'paymentMethod',method))?.data;
+  need(payment?.enabled&&payment.type==='cash'&&payment.brandId===brandId&&map?.enabled&&map[channel]&&map[x.mode]&&
+    map.organizationId===organizationId&&map.iikoKind==='Cash',409,'Наличные для этой точки недоступны');
+  const [settings,types]=await Promise.all([
+    iikoRead('/api/1/organizations/settings',{organizationIds:[organizationId],parameters:['IsConfirmationEnabled','AddressFormatType','MarketingSourceRequiredInDelivery']},credentials),
+    iikoRead('/api/1/payment_types',{organizationIds:[organizationId]},credentials)
+  ]);
+  const org=settings.organizations?.find(o=>o.id===organizationId);
+  need(org?.isConfirmationEnabled===true&&!org.marketingSourceRequiredInDelivery,409,'Проверьте подтверждение заказов в iiko.');
+  need(types.paymentTypes?.some(t=>t.id===map.iikoPaymentTypeId&&t.paymentTypeKind==='Cash'&&t.isDeleted===false),409,'Сопоставление наличных в iiko изменилось');
+  const items=loyaltyItems(menu,x.items);
+  let minutes=p.pickupMinutes||30;
+  let fee=0,deliveryPoint,discountsInfo,discountMinor=0;
+  if(x.mode==='delivery'){
+    need(x.addressId&&org.addressFormatType==='City',409,'Уточните адрес доставки');
+    const d=await deliveryEstimate(db,tenant,brandId,x.addressId,estimate.subtotalMinor,x.branchId,{config,menu,items:x.items,forOrder:true});
+    need(d.branchId===x.branchId&&d.discountStatus!=='unavailable',409,'Обновите точку и условия доставки');
+    need(estimate.subtotalMinor>=p.minimum,409,'Минимальная сумма доставки '+p.minimum/100+' ₽');
+    minutes=d.minutes;fee=d.feeMinor;discountMinor=d.discountMinor;discountsInfo=d.discountsInfo;
+    deliveryPoint=d.deliveryPoint;
+    if(x.flat)deliveryPoint.address.flat=x.flat;
+    if(d.service){
+      need(!stops.some(s=>s.productId===d.service&&s.balance<1),409,'Услуга доставки временно недоступна');
+      items.push({type:'Product',productId:d.service,positionId:d.servicePosition||id(),amount:1,price:d.baseFeeMinor/100});
+    }else need(!fee,409,'Отсутствует услуга доставки');
+  }
+  const total=estimate.subtotalMinor+fee;
+  need(total===x.totalMinor,409,'Сумма изменилась. Проверьте корзину ещё раз.');
+  const sum=items.reduce((s,i)=>s+i.price*i.amount+(i.modifiers||[]).reduce((a,m)=>a+m.price*m.amount,0),0);
+  need(Math.abs(sum*100-discountMinor-total)<0.001&&items.every(i=>(i.modifiers||[]).every(m=>Math.abs(m.price*100-Math.round(m.price*100))<0.001)),409,'Не удалось сверить сумму заказа');
+  const order={id:id(),phone:unseal(guest.phone_encrypted,config.key),menuId:String(brand.data.menuId),
+    orderServiceType:x.mode==='pickup'?'DeliveryByClient':'DeliveryByCourier',
+    customer:{type:'one-time',name:profile.firstName+' '+profile.lastName},
+    comment:['Приборы: '+x.cutlery,x.comment].filter(Boolean).join('. '),items,
+    payments:[{paymentTypeKind:'Cash',paymentTypeId:map.iikoPaymentTypeId,sum:total/100,isProcessedExternally:false}]};
+  if(discountsInfo)order.discountsInfo=discountsInfo;
+  if(deliveryPoint)order.deliveryPoint=deliveryPoint;
+  if(p.priceCategoryId||brand.data.priceCategoryId)order.priceCategoryId=p.priceCategoryId||brand.data.priceCategoryId;
+  const guestDetails=seal({address:deliveryPoint?destination(deliveryPoint.address):p.address||p.name,
+    comment:x.comment||'',cutlery:x.cutlery},config.key);
+  const data={guestDetails,estimatedAt:minutes?Date.now()+minutes*60000:null,brandName:brand.data.name,branchName:p.name,organizationId,terminalGroupId,fulfillment:x.mode,
+    methodName:'Наличные',deliveryFeeMinor:fee,deliveryDiscountMinor:discountMinor,lines:estimate.lines.map(l=>({...l,productId:l.id,sum:l.totalMinor}))};
+  return {total,data,credentials,body:{organizationId,terminalGroupId,createOrderSettings:{checkStopList:true},order}};
+}
+
+export async function reconcile(db,config,row){
+  if(row.status!=='sending')return result(row);
+  const {organizationId}=row.data;
+  const integration=await record(db,tenant,'integration','iiko_'+brandId);
+  let found;
+  try{
+    const reply=await iikoRead('/api/1/deliveries/by_id',{organizationId,orderIds:[row.id]},unseal(integration.data.secret,config.key));
+    found=reply.orders?.find(r=>r.id===row.id&&r.organizationId===organizationId);
+  }catch{ /* Keep the same ID for the next read. */ }
+  if(!found){
+    await db.query("UPDATE orders SET updated_at=now() WHERE id=$1 AND status='sending'",[row.id]);
+    return result(row);
+  }
+  const status=found.creationStatus==='Error'?'rejected':found.creationStatus==='Success'&&states[found.order?.status];
+  if(!status){
+    await db.query("UPDATE orders SET updated_at=now() WHERE id=$1 AND status='sending'",[row.id]);
+    return result(row);
+  }
+  const final=!['rejected','cancelled'].includes(status)&&found.order&&Math.round(found.order.sum*100)!==row.total?'review':status;
+  return db.transaction(async tx=>{
+    const updated=await one(tx,`UPDATE orders SET status=$2,data=data||$3::jsonb,revision=revision+1,updated_at=now()
+      WHERE id=$1 AND status='sending' RETURNING *`,[row.id,final,JSON.stringify({number:found.order?.number,cancellationReason:status==='cancelled'?(found.order?.cancelInfo?.cause?.name||null):null})]);
+    if(updated)await event(tx,tenant,row.id,'iiko.'+final);
+    return result(updated||await one(tx,'SELECT * FROM orders WHERE id=$1',[row.id]));
+  });
+}
+
+export async function place(db,config,customer,channel,raw){
+  need(eligible(config,customer,raw?.branchId),503,'Приём заказов ещё не включён.','live_orders_not_ready');
+  const x=input.parse(raw),key='pilot:'+customer+':'+x.key,digest=hash(JSON.stringify(x));
+  const lookup=()=>one(db,'SELECT * FROM orders WHERE tenant_id=$1 AND idempotency_key=$2',[tenant,key]);
+  const replay=async row=>{
+    need(row.request_hash===digest,409,'Состав заказа изменён. Сначала проверьте предыдущий заказ.');
+    return reconcile(db,config,row);
+  };
+  const existing=await lookup();
+  if(existing)return replay(existing);
+  const {total,data,credentials,body}=await prepare(db,config,customer,channel,x);
+  // Commit before network I/O. After an ambiguous response only read by the original UUID.
+  const row=await db.transaction(async tx=>{
+    await one(tx,'SELECT id FROM customers WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[tenant,customer]);
+    if(await one(tx,'SELECT id FROM orders WHERE tenant_id=$1 AND idempotency_key=$2',[tenant,key]))return null;
+    need(!await one(tx,"SELECT id FROM orders WHERE tenant_id=$1 AND customer_id=$2 AND mode='live' AND status IN ('sending','review')",[tenant,customer]),409,'Предыдущий заказ ещё проверяется. Свяжитесь с рестораном.');
+    const current=await one(tx,"SELECT accepting_orders FROM tenants WHERE id=$1 FOR UPDATE",[tenant]);
+    const now=await record(tx,tenant,'branch',x.branchId);
+    need(current?.accepting_orders&&now?.data.active&&now.data.acceptingOrders&&now.data.modes[x.mode]&&
+      now.data.organizationId===data.organizationId&&now.data.terminalGroupId===data.terminalGroupId&&openNow(now.data),
+      409,'Точка приостановила приём заказов.');
+    const saved=await one(tx,`INSERT INTO orders(id,tenant_id,brand_id,branch_id,customer_id,idempotency_key,request_hash,status,payment_status,mode,data,total)
+      VALUES($1,$2,$3,$4,$5,$6,$7,'sending','unpaid','live',$8::jsonb,$9) RETURNING *`,
+      [body.order.id,tenant,brandId,x.branchId,customer,key,digest,JSON.stringify(data),total]);
+    await event(tx,tenant,saved.id,'iiko.sending');
+    return saved;
+  });
+  if(!row)return replay(await lookup());
+  try{await submitCashDelivery(body,credentials);}catch(error){
+    if(error.code==='iiko_rejected'){
+      const rejected=await one(db,"UPDATE orders SET status='rejected',updated_at=now(),revision=revision+1 WHERE id=$1 AND status='sending' RETURNING *",[row.id]);
+      if(rejected){await event(db,tenant,row.id,'iiko.rejected');return result(rejected);}
+    }
+    console.warn('Check iiko delivery by ID',row.id);
+  }
+  return reconcile(db,config,row);
+}
+
+export function registerCashPilot(app,db,config){
+  const options={preHandler:app.customer,config:{rateLimit:{max:20,timeWindow:'1 minute'}}};
+  const base='/api/public/:tenant/';
+  function scope(req){
+    need(req.params.tenant===tenant,503,'Приём заказов ещё не включён.','live_orders_not_ready');
+    return [db,config,req.customer.customer_id,req.headers.authorization?'app':'site',req.body];
+  }
+  app.post(base+'orders',options,req=>place(...scope(req)));
+  app.post(base+'orders/check',options,async req=>{
+    const {total}=await prepare(...scope(req));
+    return {totalMinor:total,enabled:eligible(config,req.customer.customer_id,req.body.branchId)};
+  });
+  app.post(base+'orders/status',options,async req=>{
+    scope(req);
+    const key=z.string().uuid().parse(req.body?.key);
+    const row=await one(db,"SELECT * FROM orders WHERE tenant_id=$1 AND customer_id=$2 AND idempotency_key=$3 AND mode='live'",
+      [tenant,req.customer.customer_id,'pilot:'+req.customer.customer_id+':'+key]);
+    need(row,404,'Заказ пока не найден. Проверьте статус ещё раз.');
+    return reconcile(db,config,row);
+  });
+  if(!config.production)return;
+  let running;
+  const timer=setInterval(()=>{
+    if(!running)running=one(db,"SELECT * FROM orders WHERE tenant_id=$1 AND mode='live' AND status='sending' AND created_at>now()-interval '30 minutes' ORDER BY updated_at LIMIT 1",[tenant])
+      .then(row=>row&&reconcile(db,config,row)).catch(()=>console.warn('Cash reconciliation unavailable')).finally(()=>{running=null;});
+  },15000);
+  timer.unref();
+  app.addHook('onClose',async()=>{clearInterval(timer);await running;});
+}

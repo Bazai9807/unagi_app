@@ -17,11 +17,14 @@ export const brand=z.object({name,description:z.string().max(500).default(''),ac
   initialConfirmation:z.enum(['confirmed','unconfirmed']).default('unconfirmed'),
 }).strict().refine(b=>b.bonusLimitType!=='percent'||b.bonusLimit<=100,'Процент не может превышать 100');
 export const branch=z.object({name,brandId:identifier,address:z.string().max(400).default(''),timezone:z.literal('Europe/Moscow').default('Europe/Moscow'),
-  terminalGroupId:z.string().max(100).default(''),priceCategoryId:z.string().max(100).default(''),
+  legalEntityId:z.union([z.literal(''),identifier]).default(''),
+  organizationId:z.string().trim().max(100).default(''),terminalGroupId:z.string().max(100).default(''),priceCategoryId:z.string().max(100).default(''),
   active:z.boolean().default(true),acceptingOrders:z.boolean().default(true),
   modes:z.object({delivery:z.boolean(),pickup:z.boolean(),scheduled:z.boolean(),dinein:z.boolean()}).default({delivery:true,pickup:true,scheduled:false,dinein:false}),
   minimum:money.default(70000),deliveryFee:money.default(19900),freeDelivery:money.default(150000),
   opening:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default('10:00'),closing:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default('23:00'),
+  contactPhone:z.string().regex(/^(?:\+7\d{10})?$/).default(''),
+  pickupMinutes:z.number().int().min(1).max(360).default(30),
   deliveryDescription:z.string().max(1000).default(''),
 }).strict();
 export const paymentMethod=z.object({name,brandId:identifier,type:z.enum(['cash','card','sbp','qr','manual']),enabled:z.boolean().default(true),
@@ -40,7 +43,10 @@ export const orderInput=z.object({
   scheduledAt:z.string().datetime({offset:true}).optional(),table:z.string().max(30).default(''),
   address:z.string().max(500).default(''),comment:z.string().max(500).default(''),
 }).strict();
-export const schemas={brand,branch,paymentMethod,tariff,promo};
+export const legalEntity=z.object({name,inn:z.string().regex(/^(\d{10}|\d{12})$/),
+  address:z.string().trim().min(1).max(500),active:z.boolean().default(true),
+}).strict();
+export const schemas={brand,branch,paymentMethod,tariff,promo,legalEntity};
 export const revisionBody=schema=>z.object({revision:z.number().int().positive(),data:schema}).strict();
 export function parse(schema,body){return schema.parse(body);}
 export const textName=name;

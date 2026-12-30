@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {database,insert,one} from '../src/db.js';
+import {seal,id} from '../src/security.js';
+import {normalizeMenu} from '../src/menu-publication.js';
+import {paymentMappingId} from '../src/payment-mappings.js';
+import {checkStopList} from '../src/checkout-check.js';
+import {place,prepare,openNow} from '../src/cash-pilot.js';
+
+test('overnight hours and shared modifier stock',()=>{
+  const point={timezone:'UTC',opening:'21:00',closing:'02:00'};
+  assert(openNow(point,new Date('2026-01-01T01:00Z')));
+  assert(!openNow(point,new Date('2026-01-01T02:00Z')));
+  const mod=id(),products=['a','b'].map(productId=>({id:productId,productId,modifierGroups:[{items:[{id:mod}]}]}));
+  assert.deepEqual(checkStopList({data:{products}},[['a',2,[[0,0,1]]],['b',1,[[0,0,1]]]],[{productId:mod,balance:2}]),['a','b']);
+});
+
+test('cash pickup: validate before send, no duplicate after concurrent submit, timeout or restart',async t=>{
+  const config={key:'ab'.repeat(32),dataDir:'memory://',liveOrders:true};
+  const db=await database(config);t.after(()=>db.close());
+  const mock={itemsGroups:[{id:'g',name:'Menu',items:[{name:'Dish',productId:'dish',sizePrices:[{price:100}]}]}]};
+  const menu=normalizeMenu(mock),branchId='point-1',brandId='unagi-1',method='unagi-1-cash';
+  await db.query("INSERT INTO tenants(id,name,email) VALUES('unagi','demo','demo@example.org')");
+  await db.query("INSERT INTO customers(id,tenant_id,phone_hash,phone_encrypted,profile_encrypted) VALUES ('test','unagi','hash',$1,$2)",[seal('+79000000011',config.key),seal({firstName:'Иван',lastName:'Тестов'},config.key)]);
+  const add=(kind,key,data)=>insert(db,'unagi',kind,key,data);
+  await add('brand',brandId,{active:true,menuId:'external',organizationId:'org'});
+  await add('branch',branchId,{active:true,organizationId:'org',terminalGroupId:'tg',acceptingOrders:true,brandId,modes:{pickup:true},opening:'00:00',closing:'00:00',timezone:'UTC'});
+  await add('integration','iiko_'+brandId,{secret:seal({apiLogin:'test'},config.key)});
+  await add('publishedMenu',brandId,menu);
+  await add('paymentMethod',method,{type:'cash',brandId,enabled:true});
+  await add('paymentMapping',paymentMappingId(branchId,method),{enabled:true,site:true,pickup:true,iikoKind:'Cash',organizationId:'org',iikoPaymentTypeId:'cash'});
+  const x={key:id(),branchId,revision:1,items:[[menu.products[0].id,2]],mode:'pickup',totalMinor:20000,cutlery:1};
+  const calls=[];let confirmed=false,allow=false;
+  const prev=global.fetch;t.after(()=>{global.fetch=prev;});
+  global.fetch=async (url,options)=>{
+    const body=JSON.parse(options.body),ok=Response.json.bind(Response);
+    if(url.endsWith('/access_token'))return ok({token:'test'});
+    if(url.endsWith('/menu/v3/by_id'))return ok(mock);
+    if(url.endsWith('/stop_lists'))return ok({terminalGroupStopLists:[{organizationId:'org',items:[{terminalGroupId:'tg',items:[]}]}]});
+    if(url.endsWith('/organizations/settings'))return ok({organizations:[{id:'org',isConfirmationEnabled:allow}]});
+    if(url.endsWith('/payment_types'))return ok({paymentTypes:[{id:'cash',paymentTypeKind:'Cash',isDeleted:false}]});
+    if(url.endsWith('/deliveries/create')){calls.push(body);throw Error('timeout');}
+    if(url.endsWith('/deliveries/by_id'))return ok({orders:confirmed?[{id:body.orderIds[0],organizationId:'org',creationStatus:'Success',order:{status:'Unconfirmed',number:42,sum:200}}]:[]});
+    throw Error('Unexpected request');
+  };
+  const submit=(payload=x)=>place(db,config,'test','site',payload);
+  await assert.rejects(place(db,{},'test','site',x),e=>e.statusCode===503);
+  await assert.rejects(submit(),/подтверждение/);
+  allow=true;
+  await assert.rejects(submit({...x,totalMinor:1}),/Сумма/);
+  await assert.rejects(submit({...x,phone:'another'}));
+  await prepare(db,config,'test','site',x);
+  assert.equal(calls.length,0);
+  const [a,b]=await Promise.all([submit(),submit()]);
+  assert.equal(a.id,b.id);assert.equal(a.status,'sending');
+  assert.equal(calls[0].order.id,a.id);assert.equal(calls[0].order.phone,'+79000000011');
+  assert.equal(calls[0].order.payments[0].isProcessedExternally,false);
+  assert.equal(calls[0].order.orderServiceType,'DeliveryByClient');
+  await assert.rejects(submit({...x,key:id()}),/Предыдущий/);
+  await assert.rejects(submit({...x,cutlery:3}),/изменён/);
+  // A new server instance can reconcile the stored order without repeating create.
+  const {place:afterRestart}=await import('../src/cash-pilot.js?restart');
+  confirmed=true;
+  assert.equal((await afterRestart(db,config,'test','site',x)).status,'unconfirmed');
+  assert.equal((await submit()).status,'unconfirmed');
+  assert.equal(calls.length,1);
+  assert.equal((await one(db,'select count(*)::int as n from orders')).n,1);
+});

@@ -1,3 +1,6 @@
+import {adminOrders,adminOrderView,businessStatus} from './admin-orders.js';
+import {registerHistory} from './order-history.js';
+import {registerCashPilot} from './cash-pilot.js';
 import { z } from 'zod';
 import { one,rows,list,record } from './db.js';
 import { id,hash,need } from './security.js';
@@ -31,23 +34,26 @@ export function registerOrders(app,db,config){
   app.get('/api/public/:tenant/config',async req=>{
     const tenant=await one(db,'SELECT id,name,accepting_orders FROM tenants WHERE id=$1',[req.params.tenant]);need(tenant,404,'Бизнес не найден');
     const brands=await list(db,tenant.id,'brand'),branches=await list(db,tenant.id,'branch'),themes=await list(db,tenant.id,'theme');
-    return {business:tenant,mode:'sandbox',liveOrdersAvailable:config.liveOrders,brands:brands.filter(b=>b.data.active).map(b=>({id:b.id,name:b.data.name,description:b.data.description,theme:themes.find(t=>t.id===b.id)?.data.published||null})),
-      branches:branches.filter(b=>b.data.active).map(b=>({id:b.id,brandId:b.data.brandId,name:b.data.name,address:b.data.address,modes:b.data.modes,acceptingOrders:b.data.acceptingOrders}))};
+    const live=!!(config.liveOrders&&tenant.id==='unagi'&&tenant.accepting_orders);
+    return {business:tenant,mode:live?'live':'sandbox',liveOrdersAvailable:live,liveCashBranch:live?'point-1':null,brands:brands.filter(b=>b.data.active).map(b=>({id:b.id,name:b.data.name,description:b.data.description,theme:themes.find(t=>t.id===b.id)?.data.published||null})),
+      branches:branches.filter(b=>b.data.active).map(b=>({id:b.id,brandId:b.data.brandId,name:b.data.name,address:b.data.address,pickupMinutes:b.data.pickupMinutes||30,modes:b.data.modes,acceptingOrders:b.data.acceptingOrders}))};
   });
-  app.get('/api/public/:tenant/menu/:branch',async req=>{
+  app.get('/api/public/:tenant/menu/:branch',async req=>{need(!config.production,410,'Используйте опубликованное меню iiko');
     const b=await record(db,req.params.tenant,'branch',req.params.branch);need(b&&b.data.active,404,'Точка не найдена');
     return {mode:'sandbox',source:'demo',branchId:b.id,products:(await list(db,req.params.tenant,'product')).filter(p=>p.data.branchId===b.id).map(p=>({id:p.id,...p.data}))};
   });
-  app.post('/api/public/:tenant/quote',async req=>{const input=orderInput.parse(req.body);return {mode:'sandbox',...await quote(db,req.params.tenant,input),liveOrdersAvailable:false};});
-  app.post('/api/public/:tenant/orders',{preHandler:app.customer},async()=>{need(false,503,'Реальная отправка заказов ещё не подключена. Заказ не создан и деньги не списаны.','live_orders_not_ready');});
-  app.get('/api/public/:tenant/orders',{preHandler:app.customer},async req=>rows(db,'SELECT id,status,payment_status,data,total,created_at FROM orders WHERE tenant_id=$1 AND customer_id=$2 ORDER BY created_at DESC LIMIT 100',[req.params.tenant,req.customer.customer_id]));
+  app.post('/api/public/:tenant/quote',async req=>{need(!config.production,410,'Используйте расчёт опубликованного меню');const input=orderInput.parse(req.body);return {mode:'sandbox',...await quote(db,req.params.tenant,input),liveOrdersAvailable:false};});
+  registerCashPilot(app,db,config);
+  registerHistory(app,db,config);
+  app.get('/api/public/:tenant/orders',{preHandler:app.customer},async req=>rows(db,'SELECT id,status,payment_status,data,total,created_at FROM orders WHERE tenant_id=$1 AND customer_id=$2 AND mode=\'live\' ORDER BY created_at DESC LIMIT 100',[req.params.tenant,req.customer.customer_id]));
   app.get('/api/public/:tenant/loyalty',{preHandler:app.customer},async()=>({source:'iikoCard',available:false,balance:null,message:'Баланс недоступен до подключения iikoCard. Это не нулевой баланс.'}));
   app.get('/api/admin/:tenant/orders',async req=>{
-    const tenant=await app.scope(req);const mode=z.enum(['sandbox','live']).default('sandbox').parse(req.query.mode);
-    return rows(db,'SELECT * FROM orders WHERE tenant_id=$1 AND mode=$2 ORDER BY created_at DESC LIMIT 300',[tenant,mode]);
+    const tenant=await app.scope(req);if(req.query.page!==undefined)return adminOrders(db,tenant,req.query,config.key);const mode=z.enum(['sandbox','live']).default('sandbox').parse(req.query.mode);
+    const recent=await rows(db,'SELECT * FROM orders WHERE tenant_id=$1 AND mode=$2 ORDER BY created_at DESC,id DESC LIMIT 300',[tenant,mode]);
+    return recent.map(o=>({...o,status:businessStatus(o)}));
   });
-  app.get('/api/admin/:tenant/orders/:id',async req=>{const tenant=await app.scope(req),order=await one(db,'SELECT * FROM orders WHERE tenant_id=$1 AND id=$2',[tenant,req.params.id]);need(order,404,'Заказ не найден');return {...order,events:await rows(db,'SELECT type,details,created_at FROM events WHERE tenant_id=$1 AND order_id=$2 ORDER BY id',[tenant,order.id])};});
-  app.post('/api/admin/:tenant/orders/sandbox',async req=>{const tenant=await app.scope(req,['owner','manager','operator']);return createSandbox(db,tenant,orderInput.parse(req.body),req.headers['idempotency-key'],req.user.id);});
+  app.get('/api/admin/:tenant/orders/:id',async req=>{const tenant=await app.scope(req),order=await one(db,'SELECT * FROM orders WHERE tenant_id=$1 AND id=$2',[tenant,req.params.id]);need(order,404,'Заказ не найден');const customer=order.customer_id?await one(db,'SELECT profile_encrypted,phone_encrypted FROM customers WHERE tenant_id=$1 AND id=$2',[tenant,order.customer_id]):{};return {...adminOrderView({...order,...customer},config.key),events:await rows(db,'SELECT type,details,created_at FROM events WHERE tenant_id=$1 AND order_id=$2 ORDER BY id',[tenant,order.id])};});
+  app.post('/api/admin/:tenant/orders/sandbox',async req=>{need(!config.production,403,'Тестовые заказы недоступны на рабочем сервере');const tenant=await app.scope(req,['owner','manager','operator']);return createSandbox(db,tenant,orderInput.parse(req.body),req.headers['idempotency-key'],req.user.id);});
   app.post('/api/admin/:tenant/orders/:id/action',async req=>{
     const tenant=await app.scope(req,['owner','manager','operator']),body=z.object({action:z.enum(['accepted','preparing','ready','delivering','completed','cancelled','mark_paid','refund']),revision:z.number().int().positive(),reason:z.string().trim().min(3).max(300)}).strict().parse(req.body);
     return db.transaction(async tx=>{

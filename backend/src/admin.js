@@ -5,10 +5,11 @@ import { id,need,seal,unseal,passwordHash } from './security.js';
 import { audit } from './audit.js';
 import { iikoRead } from './providers.js';
 
-const technicalFields={brand:['menuId','organizationId','priceCategoryId'],branch:['terminalGroupId','priceCategoryId'],paymentMethod:['iikoPaymentTypeId'],promo:['iikoActionId']};
-const visibleRecord=(req,kind,r)=>req.user.role==='platform'?r:{...r,data:Object.fromEntries(Object.entries(r.data).filter(([key])=>!(technicalFields[kind]||[]).includes(key)))};
-function guardFields(req,kind,data){if(req.user.role!=='platform')for(const key of technicalFields[kind]||[])need(!Object.hasOwn(data,key),403,'Технические настройки изменяет разработчик');}
-const readers={brand:['owner','manager'],branch:['owner','manager'],paymentMethod:['owner','manager'],promo:['owner','manager'],tariff:['owner']};
+const technicalFields={brand:['menuId','organizationId','priceCategoryId'],branch:['organizationId','terminalGroupId','priceCategoryId'],paymentMethod:['iikoPaymentTypeId'],promo:['iikoActionId']};
+const canConfigureIiko=req=>['platform','owner'].includes(req.user.role);
+const visibleRecord=(req,kind,r)=>canConfigureIiko(req)?r:{...r,data:Object.fromEntries(Object.entries(r.data).filter(([key])=>!(technicalFields[kind]||[]).includes(key)))};
+function guardFields(req,kind,data){if(!canConfigureIiko(req))for(const key of technicalFields[kind]||[])need(!Object.hasOwn(data,key),403,'Технические настройки изменяет владелец или оператор платформы');}
+const readers={brand:['owner','manager'],branch:['owner','manager'],paymentMethod:['owner','manager'],promo:['owner','manager'],tariff:['owner'],legalEntity:['owner','manager']};
 export function registerAdmin(app,db,config){
   app.get('/api/platform/tenants',{preHandler:app.platform},async()=>rows(db,'SELECT * FROM tenants ORDER BY created_at'));
   app.post('/api/platform/tenants',{preHandler:app.platform},async req=>{
@@ -22,8 +23,8 @@ export function registerAdmin(app,db,config){
   app.get('/api/admin/:tenant/overview',async req=>{
     const tenant=await app.scope(req);const tenantData=await one(db,'SELECT * FROM tenants WHERE id=$1',[tenant]);
     const [brands,branches,methods,integrations]=await Promise.all([list(db,tenant,'brand'),list(db,tenant,'branch'),list(db,tenant,'paymentMethod'),list(db,tenant,'integration')]);
-    return {tenant:req.user.role==='platform'?tenantData:{id:tenantData.id,name:tenantData.name,accepting_orders:tenantData.accepting_orders},brands:brands.map(r=>visibleRecord(req,'brand',r)),branches:branches.map(r=>visibleRecord(req,'branch',r)),methods:methods.map(r=>visibleRecord(req,'paymentMethod',r)),integrations:integrations.filter(r=>req.user.role==='platform'||(req.user.role==='owner'&&r.data.provider==='tbank')).map(r=>({id:r.id,provider:r.data.provider,brandId:r.data.brandId,configured:true,verified:false})),
-      capabilities:{orders:'sandbox',payments:'not_verified',loyalty:'not_connected',call:config.smsruKey?'configured_not_verified':'not_configured',email:config.sendEmail&&config.smtpHost?'configured':'preview'},
+    return {tenant:req.user.role==='platform'?tenantData:{id:tenantData.id,name:tenantData.name,accepting_orders:tenantData.accepting_orders},brands:brands.map(r=>visibleRecord(req,'brand',r)),branches:branches.map(r=>visibleRecord(req,'branch',r)),methods:methods.map(r=>visibleRecord(req,'paymentMethod',r)),integrations:integrations.filter(r=>req.user.role==='platform'||(req.user.role==='owner'&&r.data.provider==='iiko')).map(r=>({id:r.id,provider:r.data.provider,brandId:r.data.brandId,configured:true,verified:false})),
+      capabilities:{orders:config.liveOrders&&tenant==='unagi'&&tenantData.accepting_orders?'live':'disabled',payments:'not_verified',loyalty:'not_connected',call:config.smsruKey?'configured_not_verified':'not_configured',email:config.sendEmail&&config.smtpHost?'configured':'preview'},
       release:'0.2.0-local',production:config.production};
   });
   const writeRoles=['owner','manager'];
@@ -34,6 +35,7 @@ export function registerAdmin(app,db,config){
       guardFields(req,kind,req.body||{});const data=schema.parse(req.body);const recordId=id();
       return db.transaction(async tx=>{
         if(data.brandId)need(await record(tx,tenant,'brand',data.brandId),400,'Бренд не найден');
+        if(data.legalEntityId)need(await record(tx,tenant,'legalEntity',data.legalEntityId),400,'Продавец не найден в этом бизнесе');
           if(kind==='tariff'){
             await one(tx,'SELECT id FROM tenants WHERE id=$1 FOR UPDATE',[tenant]);
             const plans=await list(tx,tenant,'tariff');
@@ -51,8 +53,12 @@ export function registerAdmin(app,db,config){
       return db.transaction(async tx=>{
         const existing=await record(tx,tenant,kind,req.params.id);need(existing,404,'Запись не найдена');
         if(b.data.brandId)need(existing.data.brandId===b.data.brandId,400,'Перенос между брендами запрещён; создайте новую запись');
+        if(b.data.legalEntityId)need(await record(tx,tenant,'legalEntity',b.data.legalEntityId),400,'Продавец не найден в этом бизнесе');
+        if(kind==='branch'&&!Object.hasOwn(req.body.data,'organizationId'))b.data.organizationId=existing.data.organizationId||'';
+        // Older clients omit this field; preserve existing seller rather than clear it.
+        if(kind==='branch'&&!Object.hasOwn(req.body.data,'legalEntityId'))b.data.legalEntityId=existing.data.legalEntityId||'';
         const tenantRow=await one(tx,'SELECT disabled_features FROM tenants WHERE id=$1',[tenant]);if(kind==='promo')need(!tenantRow.disabled_features.includes('promotions'),403,'Управление акциями ограничено');
-        if(req.user.role!=='platform')for(const key of technicalFields[kind]||[])b.data[key]=existing.data[key];
+        if(!canConfigureIiko(req))for(const key of technicalFields[kind]||[])b.data[key]=existing.data[key];
         const result=await update(tx,tenant,kind,req.params.id,b.data,b.revision);need(result,409,'Данные изменились. Обновите страницу.');
         await audit(tx,tenant,req.user.id,kind+'.updated',req.params.id,{revision:result.revision});return visibleRecord(req,kind,result);
       });
@@ -89,24 +95,29 @@ export function registerAdmin(app,db,config){
   });
   app.post('/api/admin/:tenant/integrations',async req=>{
     const tenant=await app.scope(req,['owner']),b=z.discriminatedUnion('provider',[
-      z.object({provider:z.literal('iiko'),brandId:resourceId,apiLogin:z.string().min(1).max(1000)}).strict(),
+      z.object({provider:z.literal('iiko'),brandId:resourceId,apiLogin:z.string().trim().min(1).max(1000),appId:z.string().trim().max(200).default(''),clientSecret:z.string().trim().max(1000).default('')}).strict(),
       z.object({provider:z.literal('tbank'),brandId:resourceId,terminalKey:z.string().min(1).max(100),password:z.string().min(1).max(1000)}).strict(),
-    ]).parse(req.body);need(req.user.role==='platform'||b.provider==='tbank',403,'Интеграцией iiko управляет разработчик');need(await record(db,tenant,'brand',b.brandId),404,'Бренд не найден');
+    ]).parse(req.body);need(req.user.role==='platform'||b.provider==='iiko',403,'Банк подключает только оператор платформы');need(await record(db,tenant,'brand',b.brandId),404,'Бренд не найден');
+    if(b.provider==='iiko')need(!!b.appId===!!b.clientSecret,400,'Укажите appId и clientSecret вместе');
     const key=b.provider+'_'+b.brandId;const data={provider:b.provider,brandId:b.brandId,secret:seal(b,config.key)};
     return db.transaction(async tx=>{const old=await record(tx,tenant,'integration',key);if(old){need(await update(tx,tenant,'integration',key,data,old.revision),409,'Настройки изменились');}else await insert(tx,tenant,'integration',key,data);await audit(tx,tenant,req.user.id,'integration.credentials',key);return {configured:true,verified:false};});
   });
   app.post('/api/admin/:tenant/integrations/:brand/check-iiko',async req=>{
-    await app.platform(req);const tenant=await app.scope(req,[]),r=await record(db,tenant,'integration','iiko_'+req.params.brand);need(r,409,'Укажите API-ключ iiko');
+    const tenant=await app.scope(req,['owner']),r=await record(db,tenant,'integration','iiko_'+req.params.brand);need(r,409,'Укажите API-ключ iiko');
     const response=await iikoRead('/api/1/organizations',{},unseal(r.data.secret,config.key));
     await audit(db,tenant,req.user.id,'integration.iiko.read-check',req.params.brand);
     return {organizations:(response.organizations||[]).map(o=>({id:o.id,name:o.name})),orderIntegrationVerified:false};
   });
   app.get('/api/admin/:tenant/catalog',async req=>{const tenant=await app.scope(req);return list(db,tenant,'product');});
   app.post('/api/admin/:tenant/integrations/:brand/menu-preview',async req=>{
-    await app.platform(req);const tenant=await app.scope(req,[]),brand=await record(db,tenant,'brand',req.params.brand),r=await record(db,tenant,'integration','iiko_'+req.params.brand);
+    const tenant=await app.scope(req,['owner']),brand=await record(db,tenant,'brand',req.params.brand),r=await record(db,tenant,'integration','iiko_'+req.params.brand);
     need(brand&&r&&brand.data.menuId&&brand.data.organizationId,409,'Заполните ключ, организацию и внешнее меню iiko');
-    const result=await iikoRead('/api/2/menu/by_id',{externalMenuId:brand.data.menuId,organizationIds:[brand.data.organizationId],...(brand.data.priceCategoryId?{priceCategoryId:brand.data.priceCategoryId}:{})},unseal(r.data.secret,config.key));
+    const credentials=unseal(r.data.secret,config.key);
+    const access=await iikoRead('/api/1/organizations',{},credentials);
+    need((access.organizations||[]).some(o=>o.id===brand.data.organizationId),409,
+      'Указанная в бренде организация недоступна этому ключу iiko. Нажмите «Проверить iiko» и перенесите ID нужной организации в «Бренды и точки → Настроить → ID организации iiko».');
+    const result=await iikoRead('/api/menu/v3/by_id',{externalMenuId:brand.data.menuId,organizationId:brand.data.organizationId,...(brand.data.priceCategoryId?{priceCategoryId:brand.data.priceCategoryId}:{})},unseal(r.data.secret,config.key));
     const snapshotId=id();await insert(db,tenant,'menuSnapshot',snapshotId,{brandId:brand.id,receivedAt:new Date().toISOString(),source:'iiko',payload:result});await audit(db,tenant,req.user.id,'menu.snapshot',snapshotId);
-    return {id:snapshotId,message:'Снимок получен. Публикация требует проверки размеров, модификаторов и привязки цен к точке.',categories:(result.itemCategories||[]).map(c=>({id:c.id,name:c.name,items:(c.items||[]).length}))};
+    return {id:snapshotId,message:'Снимок получен. Публикация требует проверки размеров, модификаторов и привязки цен к точке.',categories:(result.itemsGroups||[]).map(c=>({id:c.id,name:c.name,items:(c.items||[]).length}))};
   });
 }

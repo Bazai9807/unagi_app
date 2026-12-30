@@ -19,7 +19,7 @@ try {
         }
         & $adbPath -s $Serial install -r 'artifacts\unagi-demo.apk'
         if ($LASTEXITCODE -ne 0) { throw 'Не удалось установить APK.' }
-        & $adbPath -s $Serial shell am start -n ru.unagi.mobile/.MainActivity
+        & $adbPath -s $Serial shell am start -n ru.unagi.mobile.preview/ru.unagi.mobile.MainActivity
         if ($LASTEXITCODE -ne 0) { throw 'Не удалось запустить приложение.' }
     }
 } finally { Pop-Location }

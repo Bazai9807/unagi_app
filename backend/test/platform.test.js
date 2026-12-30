@@ -8,6 +8,7 @@ import { seed } from '../src/seed.js';
 import { id,passwordHash,seal,unseal,totp,verifyTotp } from '../src/security.js';
 import { maxBonus,csvCell } from '../src/domain.js';
 import { tbankToken,verifyTbank } from '../src/providers.js';
+import { iikoCardNumber } from '../src/auth.js';
 import { generateInvoice,queueReminders } from '../src/billing.js';
 
 let db,app,platform,owner,operator,other;
@@ -107,9 +108,9 @@ test('AES-GCM rejects modified ciphertext and TOTP prevents replay',()=>{
 });
 test('call verification is bound to tenant and proof, and is consumed exactly once',async()=>{
   const realFetch=globalThis.fetch;config.smsruKey='test-key-only';let status='400';
-  globalThis.fetch=async url=>new Response(JSON.stringify(String(url).endsWith('/add')?{status:'OK',status_code:100,check_id:'test-call-id',call_phone:'78000000000'}:{status:'OK',status_code:100,check_status:status}),{status:200,headers:{'content-type':'application/json'}});
+  globalThis.fetch=async url=>new Response(JSON.stringify(String(url).endsWith('/add')?{status:'OK',status_code:100,check_id:123456,call_phone:'+78000000000'}:{status:'OK',status_code:100,check_status:status}),{status:200,headers:{'content-type':'application/json'}});
   try{
-    const start=await app.inject({method:'POST',url:'/api/public/unagi/auth/call',payload:{phone:'+79000000001'}});assert.equal(start.statusCode,200,start.body);const {challengeId,proof}=start.json();
+    const start=await app.inject({method:'POST',url:'/api/public/unagi/auth/call',payload:{phone:'+79000000001'}});assert.equal(start.statusCode,200,start.body);assert.equal(start.json().callTo,'+78000000000');const {challengeId,proof}=start.json();
     const check=(tenant,p=proof)=>app.inject({method:'POST',url:'/api/public/'+tenant+'/auth/call/status',payload:{challengeId,proof:p}});
     assert.equal((await check('other')).statusCode,401);assert.equal((await check('unagi','0'.repeat(64))).statusCode,401);assert.equal((await check('unagi')).json().status,'waiting');
     status='401';const result=await check('unagi');assert.equal(result.json().status,'authenticated');assert.equal((await check('unagi')).statusCode,401);
@@ -117,7 +118,18 @@ test('call verification is bound to tenant and proof, and is consumed exactly on
     assert.equal((await app.inject({url:'/api/public/other/orders',headers:bearer})).statusCode,401);
     assert.equal((await app.inject({method:'POST',url:'/api/public/unagi/orders',headers:bearer,payload:input()})).statusCode,503);
     const customer=await one(db,"SELECT * FROM customers WHERE tenant_id='unagi'");assert.ok(!JSON.stringify(customer).includes('+79000000001'));
+    const siteStart=await app.inject({method:'POST',url:'/api/public/unagi/auth/call',payload:{phone:'+79000000002'},headers:{'x-unagi-client':'site'}});
+    assert.equal(siteStart.statusCode,200,siteStart.body);
+    const site=await app.inject({method:'POST',url:'/api/public/unagi/auth/call/status',headers:{'x-unagi-client':'site'},payload:{challengeId:siteStart.json().challengeId,proof:siteStart.json().proof,profile:{firstName:'Анна',lastName:'Иванова'}}});
+    assert.equal(site.statusCode,200,site.body);assert.equal(site.json().fullName,'Анна Иванова');assert.equal(site.json().token,undefined);
+    assert.match(site.headers['set-cookie'],/unagi_guest=/);
   }finally{globalThis.fetch=realFetch;config.smsruKey='';}
+});
+test('loyalty card uses only an actual iiko card number and requires a customer session',async()=>{
+  assert.equal(iikoCardNumber({cards:[{number:'1234567890123456'}]}),'1234567890123456');
+  assert.equal(iikoCardNumber({cards:[{number:'<script>'}]}),null);
+  assert.equal(iikoCardNumber({cards:[]}),null);
+  assert.equal((await app.inject({url:'/api/public/unagi/auth/card'})).statusCode,401);
 });
 test('logout revokes server session immediately',async()=>{
   const headers=await login('operator@unagi.local');assert.equal((await req(headers,'POST','/api/auth/logout')).statusCode,200);assert.equal((await req(headers,'GET','/api/auth/me')).statusCode,401);
@@ -126,9 +138,7 @@ test('logout revokes server session immediately',async()=>{
 test('business cannot use developer functions and technical settings stay intact',async()=>{
   for(const [method,url,body] of [
     ['GET','/api/platform/tenants'],['GET','/api/platform/audit'],['GET','/api/platform/mail'],
-    ['POST','/api/admin/unagi/integrations',{provider:'iiko',brandId:'unagi-1',apiLogin:'blocked'}],
-    ['POST','/api/admin/unagi/integrations/unagi-1/check-iiko',{}],
-    ['POST','/api/admin/unagi/integrations/unagi-1/menu-preview',{}],
+    ['POST','/api/admin/unagi/integrations',{provider:'tbank',brandId:'unagi-1',terminalKey:'blocked',password:'blocked'}],
     ['POST','/api/admin/unagi/tariff',{}],['POST','/api/admin/unagi/invoices',{}],
     ['POST','/api/admin/unagi/invoices/unknown/paid',{}],
     ['POST','/api/admin/unagi/users',{name:'Forbidden owner',email:'forbidden@example.invalid',role:'owner',password}],
@@ -136,32 +146,241 @@ test('business cannot use developer functions and technical settings stay intact
   const original=await record(db,'unagi','brand','unagi-1');
   let changed=await req(platform,'PUT','/api/admin/unagi/brand/unagi-1',{revision:original.revision,data:{...original.data,menuId:'private-menu',organizationId:'private-org'}});assert.equal(changed.statusCode,200);
   const publicBrand=(await req(owner,'GET','/api/admin/unagi/brand')).json().find(r=>r.id==='unagi-1');
-  assert.ok(!Object.hasOwn(publicBrand.data,'menuId'));
-  assert.equal((await req(owner,'PUT','/api/admin/unagi/brand/unagi-1',{revision:publicBrand.revision,data:{...publicBrand.data,menuId:'overwrite'}})).statusCode,403);
+  assert.equal(publicBrand.data.menuId,'private-menu');
   changed=await req(owner,'PUT','/api/admin/unagi/brand/unagi-1',{revision:publicBrand.revision,data:{...publicBrand.data,name:'Owner edited name'}});assert.equal(changed.statusCode,200,changed.body);
   assert.equal((await record(db,'unagi','brand','unagi-1')).data.menuId,'private-menu');
-  assert.equal((await req(owner,'POST','/api/admin/unagi/integrations',{provider:'tbank',brandId:'unagi-1',terminalKey:'own-bank',password:'own-bank-password'})).statusCode,200);
-  const overview=(await req(owner,'GET','/api/admin/unagi/overview')).json();assert.ok(overview.integrations.every(i=>i.provider==='tbank'));assert.ok(!JSON.stringify(overview).includes('private-menu'));
+  assert.equal((await req(platform,'POST','/api/admin/unagi/integrations',{provider:'tbank',brandId:'unagi-1',terminalKey:'own-bank',password:'own-bank-password'})).statusCode,200);
+  const overview=(await req(owner,'GET','/api/admin/unagi/overview')).json();assert.ok(overview.integrations.every(i=>i.provider==='iiko'));assert.ok(!JSON.stringify(overview).includes('own-bank-password'));
   const log=await req(owner,'GET','/api/admin/unagi/audit');assert.equal(log.statusCode,200,log.body);assert.ok(log.json().every(a=>!a.action.startsWith('integration.')));assert.ok(log.json().some(a=>a.action==='brand.updated'));
   assert.equal((await req(operator,'GET','/api/admin/unagi/tariff')).statusCode,403);
   for(const [email,portal] of [['owner@unagi.local','platform'],['admin@platform.local','business']]){
-    const response=await app.inject({method:'POST',url:'/api/auth/login',headers:{origin},payload:{email,password,portal}});assert.equal(response.statusCode,403);assert.equal(response.cookies.length,0);
+    const response=await app.inject({method:'POST',url:'/api/auth/login',headers:{origin},payload:{email,password,portal}});assert.equal(response.statusCode,200);assert.equal(response.cookies.length,1);
   }
 });
 
-test('server first login can enroll 2FA while business endpoints stay protected',async()=>{
+test('owner configures iiko but cannot configure bank or cross tenant boundary',async()=>{
+  const payload={provider:'iiko',brandId:'unagi-1',apiLogin:'test-owner-iiko-secret'};
+  assert.equal((await req(owner,'POST','/api/admin/unagi/integrations',payload)).statusCode,200);
+  assert.equal((await req(other,'POST','/api/admin/unagi/integrations',payload)).statusCode,403);
+  assert.equal((await req(operator,'POST','/api/admin/unagi/integrations',payload)).statusCode,403);
+  for(const action of ['check-iiko','menu-preview']){
+    assert.equal((await req(other,'POST','/api/admin/unagi/integrations/unagi-1/'+action,{})).statusCode,403);
+    assert.equal((await req(operator,'POST','/api/admin/unagi/integrations/unagi-1/'+action,{})).statusCode,403);
+  }
+  const brand=await record(db,'unagi','brand','unagi-1');
+  assert.equal((await req(owner,'PUT','/api/admin/unagi/brand/unagi-1',{revision:brand.revision,data:{...brand.data,menuId:'owner-menu'}})).statusCode,200);
+  const actualFetch=globalThis.fetch;
+  globalThis.fetch=async (url,options)=>{if(String(url).includes('/menu/')){assert.ok(String(url).endsWith('/api/menu/v3/by_id'));assert.equal(JSON.parse(options.body).organizationId,'private-org');assert.equal(JSON.parse(options.body).organizationIds,undefined);}return new Response(JSON.stringify(String(url).endsWith('/access_token')?{token:'mock-token'}:String(url).endsWith('/organizations')?{organizations:[{id:'private-org',name:'Test'}]}:{itemsGroups:[{id:'group',name:'Menu',items:[{productId:'dish'}]}]}),{status:200});};
+  try{
+    for(const action of ['check-iiko','menu-preview'])assert.equal((await req(owner,'POST','/api/admin/unagi/integrations/unagi-1/'+action,{})).statusCode,200);
+    const snapshot=(await req(owner,'POST','/api/admin/unagi/integrations/unagi-1/menu-preview',{})).json();assert.equal(snapshot.categories[0].items,1);
+    globalThis.fetch=async url=>new Response(JSON.stringify(String(url).endsWith('/access_token')?{token:'mock-token'}:{organizations:[]}),{status:200});
+    const denied=await req(owner,'POST','/api/admin/unagi/integrations/unagi-1/menu-preview',{});assert.equal(denied.statusCode,409);assert.ok(denied.json().message.includes('организация недоступна'));
+  }finally{globalThis.fetch=actualFetch;}
+  const overview=(await req(owner,'GET','/api/admin/unagi/overview')).json();
+  assert.ok(overview.integrations.some(i=>i.provider==='iiko'));
+  assert.ok(!JSON.stringify(overview).includes(payload.apiLogin));
+  assert.ok(!(await record(db,'unagi','integration','iiko_unagi-1')).data.secret.includes(payload.apiLogin));
+});
+
+test('legal entities and branch seller links cannot cross tenant boundaries',async()=>{
+  const data={name:'Test seller',inn:'1234567890',address:'Test address'};
+  const result=await req(owner,'POST','/api/admin/unagi/legalEntity',data);
+  assert.equal(result.statusCode,200,result.body);
+  const seller=result.json().id;
+  assert.equal((await req(other,'GET','/api/admin/unagi/legalEntity')).statusCode,403);
+  assert.equal((await req(operator,'GET','/api/admin/unagi/legalEntity')).statusCode,403);
+  const branch=await record(db,'unagi','branch','point-1');
+  assert.equal((await req(owner,'PUT','/api/admin/unagi/branch/point-1',{revision:branch.revision,data:{...branch.data,legalEntityId:'foreign-seller'}})).statusCode,400);
+  const saved=await req(owner,'PUT','/api/admin/unagi/branch/point-1',{revision:branch.revision,data:{...branch.data,legalEntityId:seller,organizationId:'branch-org'}});
+  assert.equal(saved.statusCode,200,saved.body);
+  // Old clients must not silently clear a seller association.
+  delete branch.data.legalEntityId;delete branch.data.organizationId;
+  assert.equal((await req(owner,'PUT','/api/admin/unagi/branch/point-1',{revision:saved.json().revision,data:branch.data})).statusCode,200);
+  assert.equal((await record(db,'unagi','branch','point-1')).data.legalEntityId,seller);
+  assert.equal((await record(db,'unagi','branch','point-1')).data.organizationId,'branch-org');
+  assert.equal((await req(owner,'POST','/api/admin/unagi/legalEntity',{...data,inn:'invalid'})).statusCode,400);
+});
+
+test('invitation creates isolated disabled business once and never exposes token in list',async()=>{
+  assert.equal((await req(owner,'POST','/api/platform/invitations',{email:'invite@example.invalid'})).statusCode,403);
+  const created=await req(platform,'POST','/api/platform/invitations',{email:'invite@example.invalid'});
+  assert.equal(created.statusCode,200,created.body);
+  const secret=new URL(created.json().url).hash.split('=')[1];
+  const list=await req(platform,'GET','/api/platform/invitations');
+  assert.ok(!list.body.includes(secret));assert.ok(!list.body.includes('token_hash'));
+  const payload={token:secret,name:'Invited owner',businessName:'Invited business',password};
+  const accept=()=>app.inject({method:'POST',url:'/api/auth/invitations/accept',headers:{origin},payload});
+  assert.equal((await app.inject({method:'POST',url:'/api/auth/invitations/accept',headers:{origin:'https://other.invalid'},payload})).statusCode,403);
+  const results=await Promise.all([accept(),accept()]);
+  assert.deepEqual(results.map(r=>r.statusCode).sort(),[200,400]);
+  const tenantId=results.find(r=>r.statusCode===200).json().tenantId;
+  assert.equal((await one(db,'SELECT accepting_orders FROM tenants WHERE id=$1',[tenantId])).accepting_orders,false);
+  const invited=await login('invite@example.invalid');
+  assert.equal((await req(invited,'GET','/api/admin/'+tenantId+'/overview')).statusCode,200);
+  assert.equal((await req(invited,'GET','/api/admin/unagi/overview')).statusCode,403);
+});
+
+test('revoked and expired invitations cannot register a business',async()=>{
+  for(const expired of [false,true]){
+    const r=(await req(platform,'POST','/api/platform/invitations',{email:`closed-${expired}@example.invalid`})).json();
+    if(expired)await db.query("UPDATE business_invitations SET expires_at=now()-interval '1 second' WHERE id=$1",[r.id]);
+    else assert.equal((await req(platform,'POST','/api/platform/invitations/'+r.id+'/revoke',{})).statusCode,200);
+    const result=await app.inject({method:'POST',url:'/api/auth/invitations/accept',headers:{origin},payload:{token:new URL(r.url).hash.split('=')[1],name:'Owner',businessName:'Business',password}});
+    assert.equal(result.statusCode,400);
+  }
+});
+
+test('production login works without 2FA even for previously enrolled accounts',async()=>{
   const secureOrigin='https://example.invalid';
-  const secure=await createApp({...config,production:true,origin:secureOrigin,trustProxy:['127.0.0.1']},db);
+  await db.query('UPDATE users SET totp_secret=$1 WHERE email=$2',[seal('JBSWY3DPEHPK3PXP',config.key),'owner@unagi.local']);
+  const secure=await createApp({...config,production:true,origin:secureOrigin},db);
   try{
     const signed=await secure.inject({method:'POST',url:'/api/auth/login',headers:{origin:secureOrigin},payload:{email:'owner@unagi.local',password}});
     assert.equal(signed.statusCode,200);assert.equal(signed.cookies[0].secure,true);
     const cookie=signed.cookies[0].name+'='+signed.cookies[0].value;
-    const me=await secure.inject({url:'/api/auth/me',headers:{cookie}});assert.equal(me.json().totpRequired,true);
+    const me=await secure.inject({url:'/api/auth/me',headers:{cookie}});
+    assert.equal(me.json().totpRequired,false);assert.equal(me.json().totpEnabled,false);
     const headers={cookie,origin:secureOrigin,'x-csrf-token':me.json().csrf};
-    assert.equal((await secure.inject({url:'/api/admin/unagi/overview',headers})).statusCode,403);
-    const start=await secure.inject({method:'POST',url:'/api/auth/totp/start',headers});assert.equal(start.statusCode,200);
-    const confirm=await secure.inject({method:'POST',url:'/api/auth/totp/confirm',headers,payload:{code:totp(start.json().secret)}});assert.equal(confirm.statusCode,200);
-    assert.equal((await secure.inject({url:'/api/auth/me',headers})).json().totpRequired,false);
     assert.equal((await secure.inject({url:'/api/admin/unagi/overview',headers})).statusCode,200);
+    for(const action of ['start','confirm'])assert.equal((await secure.inject({method:'POST',url:'/api/auth/totp/'+action,headers,payload:{}})).statusCode,404);
   }finally{await secure.close();}
+});
+
+
+test('one business portal serves all accounts and legacy portal redirects',async()=>{
+  const legacy=await app.inject({url:'/platform'});assert.equal(legacy.statusCode,302);assert.equal(legacy.headers.location,'/business');
+  assert.equal((await app.inject({url:'/business'})).statusCode,200);
+  for(const email of ['admin@platform.local','owner@unagi.local']){
+    const result=await app.inject({method:'POST',url:'/api/auth/login',headers:{origin},payload:{email,password,portal:'business'}});
+    assert.equal(result.statusCode,200);
+  }
+  assert.equal((await req(owner,'GET','/api/platform/tenants')).statusCode,403);
+  assert.equal((await req(platform,'GET','/api/platform/tenants')).statusCode,200);
+});
+
+test('preview is private, publication is atomic and tenant/snapshot scoped',async()=>{
+  const snapshotId=id();
+  await insert(db,'unagi','menuSnapshot',snapshotId,{brandId:'unagi-1',payload:{itemsGroups:[{id:'cat',name:'Category',items:[{productId:'product',name:'Dish',sizePrices:[{price:123}]}]}]}});
+  const preview=await req(owner,'GET','/api/admin/unagi/menu-preview/unagi-1');assert.equal(preview.statusCode,200);
+  assert.equal((await app.inject({url:'/api/public/unagi/published-menu/unagi-1'})).statusCode,404);
+  const body={snapshotId,revision:0};
+  assert.equal((await req(other,'POST','/api/admin/unagi/menu-publish/unagi-1',body)).statusCode,403);
+  assert.equal((await req(operator,'POST','/api/admin/unagi/menu-publish/unagi-1',body)).statusCode,403);
+  assert.equal((await req(owner,'POST','/api/admin/unagi/menu-publish/unagi-2',body)).statusCode,404);
+  assert.equal((await req(owner,'POST','/api/admin/unagi/menu-publish/unagi-1',body)).statusCode,200);
+  assert.equal((await req(owner,'POST','/api/admin/unagi/menu-publish/unagi-1',body)).json().revision,1);
+  const publicMenu=(await app.inject({url:'/api/public/unagi/published-menu/unagi-1'})).json();
+  assert.equal(publicMenu.products[0].price,123);assert.equal(publicMenu.liveOrdersAvailable,false);
+  assert.equal(publicMenu.snapshotId,undefined);
+  const bad=id();await insert(db,'unagi','menuSnapshot',bad,{brandId:'unagi-1',payload:{itemsGroups:[]}});
+  assert.equal((await req(owner,'POST','/api/admin/unagi/menu-publish/unagi-1',{snapshotId:bad,revision:0})).statusCode,409);
+  assert.equal((await req(owner,'POST','/api/admin/unagi/menu-publish/unagi-1',{snapshotId:bad,revision:1})).statusCode,422);
+  assert.equal((await app.inject({url:'/api/public/unagi/published-menu/unagi-1'})).json().revision,1);
+});
+
+
+test('parent categories are brand scoped, validated, versioned separately and removable',async()=>{
+  const path='/api/admin/unagi/menu-parents/unagi-1';
+  const pub='/api/public/unagi/published-menu/unagi-1';
+  const settings=(await req(owner,'GET',path)).json();
+  const cat=settings.categories[0][0];
+  const parent={id:id(),name:'Роллы',categoryIds:[cat]};
+  const body={revision:0,menuRevision:1,parents:[parent]};
+  assert.equal((await req(other,'GET',path)).statusCode,403);
+  assert.equal((await req(operator,'PUT',path,body)).statusCode,403);
+  for(const parents of [[{...parent,categoryIds:['unknown']}],[parent,{...parent,id:id(),name:'Другие'}],[{...parent,name:'Все'}]]){
+    assert.equal((await req(owner,'PUT',path,{...body,parents})).statusCode,422);
+  }
+  assert.equal((await req(owner,'PUT',path,{...body,menuRevision:2})).statusCode,409);
+  assert.equal((await req(owner,'PUT',path,body)).statusCode,200);
+  assert.equal((await req(owner,'PUT',path,body)).statusCode,409);
+  const menu=(await app.inject({url:pub})).json();
+  assert.equal(menu.revision,1);
+  assert.deepEqual(menu.parents,[parent]);
+  assert.equal((await req(owner,'PUT',path,{...body,revision:1,parents:[]})).statusCode,200);
+  assert.deepEqual((await app.inject({url:pub})).json().parents,[]);
+});
+
+test('video upload validates media, scopes writes, supports ranges and removal',async()=>{
+  const {execFileSync}=await import('node:child_process');
+  const {mkdtemp,readFile,rm}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');const path=await import('node:path');
+  const dir=await mkdtemp(path.join(tmpdir(),'unagi-video-'));const input=path.join(dir,'sample.mp4');
+  const product=(await app.inject({url:'/api/public/unagi/published-menu/unagi-1'})).json().products[0].id;
+  const cover='/api/admin/unagi/menu-videos/unagi-1';
+  const url=cover+'/'+product;
+  let coverFile,extraFile;
+  const headers={'content-type':'application/octet-stream'};
+  let file;
+  try {
+    assert.equal((await req(other,'PUT',url,Buffer.from('bad'),headers)).statusCode,403);
+    assert.equal((await req(operator,'PUT',url,Buffer.from('bad'),headers)).statusCode,403);
+    assert.equal((await req({...owner,'x-csrf-token':'bad'},'PUT',url,Buffer.from('bad'),headers)).statusCode,403);
+    assert.equal((await req(owner,'PUT',url,Buffer.from('bad'),headers)).statusCode,422);
+    execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','color=c=red:s=160x120:d=1','-f','lavfi','-i','sine=frequency=440:duration=1','-c:a','aac','-shortest','-c:v','libx264','-pix_fmt','yuv420p',input]);
+    const result=await req(owner,'PUT',url,await readFile(input),headers);assert.equal(result.statusCode,200,result.body);
+    const video=result.json().video;file=video.split('/').pop();
+    const {videoDirectory}=await import('../src/menu-videos.js');
+    const media=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json',path.join(videoDirectory,file)],{encoding:'utf8'}));
+    assert.ok(media.streams.some(s=>s.codec_type==='audio'&&s.codec_name==='aac')); 
+    assert.equal((await app.inject({url:'/api/public/unagi/published-menu/unagi-1'})).json().products[0].video,video);
+    assert.equal((await req(other,'PUT',cover,Buffer.from('bad'),headers)).statusCode,403);
+    const uploaded=await req(owner,'PUT',cover,await readFile(input),headers);
+    assert.equal(uploaded.statusCode,200,uploaded.body);
+    coverFile=uploaded.json().video.split('/').pop();
+    const streams=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json',path.join(videoDirectory,coverFile)],{encoding:'utf8'})).streams;
+    assert.deepEqual(streams.map(s=>s.codec_type),['video']);
+    const published=async()=>(await app.inject({url:'/api/public/unagi/published-menu/unagi-1'})).json();
+    assert.equal((await published()).coverVideo,uploaded.json().video);
+    const extra=await req(owner,'PUT',cover+'?append=1&title='+encodeURIComponent('Новинки'),await readFile(input),headers);
+    assert.equal(extra.statusCode,200,extra.body);
+    extraFile=extra.json().video.split('/').pop();
+    const linkedProduct=(await published()).products[0].id;
+    assert.equal((await req(owner,'PATCH',cover,{file:coverFile,title:'Сеты',productId:linkedProduct})).statusCode,200);
+    assert.deepEqual((await published()).coverVideos.map(v=>v.title),['Сеты','Новинки']);
+    assert.equal((await published()).coverVideos[0].productId,linkedProduct);
+    assert.equal((await req(owner,'PATCH',cover,{file:coverFile,title:'Сеты',productId:'missing'})).statusCode,400);
+    assert.equal((await req(other,'PATCH',cover,{file:coverFile,title:'x'})).statusCode,403);
+    assert.equal((await req(owner,'DELETE',cover+'?file='+extraFile)).statusCode,200);
+    assert.equal((await published()).coverVideo,uploaded.json().video);
+    assert.equal((await published()).products[0].video,video);
+    assert.equal((await req(owner,'DELETE',cover)).statusCode,200);
+    assert.equal((await published()).coverVideo,null);
+    assert.equal((await published()).coverConfigured,true);
+    assert.equal((await published()).products[0].video,video);
+    const partial=await app.inject({url:new URL(video).pathname,headers:{range:'bytes=0-31'}});assert.equal(partial.statusCode,206);assert.equal(partial.rawPayload.length,32);
+    assert.equal((await req(other,'DELETE',url)).statusCode,403);
+    assert.equal((await req(owner,'DELETE',url)).statusCode,200);
+    assert.equal((await app.inject({url:'/api/public/unagi/published-menu/unagi-1'})).json().products[0].video,null);
+  } finally {await rm(dir,{recursive:true,force:true});if(file){const {videoDirectory}=await import('../src/menu-videos.js');for(const name of [file,coverFile,extraFile].filter(Boolean))for(const item of [name,name.replace(".mp4",".jpg")])await rm(path.join(videoDirectory,item),{force:true});}}
+});
+
+
+test('explicit legacy origin supports authenticated writes without accepting arbitrary origins',async()=>{
+  const legacy='https://45.154.185.115';
+  const instance=await createApp({...config,adminOrigins:[origin,legacy]},db);
+  try {
+    const result=await instance.inject({method:'POST',url:'/api/auth/login',headers:{origin:legacy},payload:{email:'owner@unagi.local',password}});assert.equal(result.statusCode,200);
+    const cookie=result.cookies[0].name+'='+result.cookies[0].value;
+    const me=(await instance.inject({url:'/api/auth/me',headers:{cookie}})).json();
+    const request={method:'DELETE',url:'/api/admin/unagi/menu-videos/unagi-1/missing',headers:{cookie,origin:legacy,'x-csrf-token':me.csrf}};
+    assert.equal((await instance.inject(request)).statusCode,200);
+    assert.equal((await instance.inject({...request,headers:{...request.headers,origin:'https://attacker.invalid'}})).statusCode,403);
+    assert.equal((await instance.inject({...request,headers:{...request.headers,'x-csrf-token':'bad'}})).statusCode,403);
+  }finally{await instance.close();}
+});
+
+
+test('published catalog cart HTTP API validates quantities, scope and revision',async()=>{
+  const menu=(await app.inject({url:'/api/public/unagi/published-menu/unagi-1'})).json();const p=menu.products[0];assert.equal(p.canAddToCart,true);assert.equal(p.available,false);
+  const url='/api/public/unagi/catalog-quote/unagi-1?';
+  const query=(items,revision=menu.revision)=>new URLSearchParams({items:JSON.stringify(items),revision:String(revision)});
+  let r=await app.inject({url:url+query([[p.id,2]])});assert.equal(r.statusCode,200);assert.equal(r.json().subtotalMinor,p.priceMinor*2);
+  assert.equal((await app.inject({url:url+query([[p.id,31]])})).statusCode,400);
+  assert.equal((await app.inject({url:url+query([[p.id,1,1]])})).statusCode,400);
+  assert.equal((await app.inject({url:url+query([[p.id,1]],999)})).statusCode,409);
+  assert.equal((await app.inject({url:url+query([['other-brand-dish',1]])})).statusCode,409);
+  assert.equal((await app.inject({url:'/api/public/other/catalog-quote/unagi-1?'+query([[p.id,1]])})).statusCode,404);
+  assert.equal((await app.inject({url:url+'revision=1&items=broken'})).statusCode,400);
 });
