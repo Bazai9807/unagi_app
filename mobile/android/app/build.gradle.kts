@@ -6,6 +6,7 @@ plugins {
 }
 
 android {
+    buildFeatures { resValues = true }
     namespace = "ru.unagi.unagi_pilot"
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
@@ -54,9 +55,32 @@ android {
         }
     }
 }
+// Read the matching Firebase client for each application id, including the pilot.
+val googleConfig = file("google-services.json")
 androidComponents {
     onVariants(selector().withBuildType("debug")) { it.applicationId.set("ru.unagi.unagi_pilot") }
     onVariants(selector().withBuildType("profile")) { it.applicationId.set("ru.unagi.unagi_pilot") }
+    if (googleConfig.exists()) {
+        val config = JsonSlurper().parse(googleConfig) as Map<*, *>
+        val project = config["project_info"] as Map<*, *>
+        onVariants { variant ->
+            val id = variant.applicationId.get()
+            val client = (config["client"] as List<*>).filterIsInstance<Map<*, *>>().single {
+                val info = it["client_info"] as Map<*, *>
+                (info["android_client_info"] as Map<*, *>)["package_name"] == id
+            }
+            val apiKey = ((client["api_key"] as List<*>).first() as Map<*, *>)["current_key"]
+            val appId = (client["client_info"] as Map<*, *>)["mobilesdk_app_id"]
+            mapOf("google_app_id" to appId, "google_api_key" to apiKey,
+                "gcm_defaultSenderId" to project["project_number"], "project_id" to project["project_id"]
+            ).forEach { (name,value) ->
+                variant.resValues.put(variant.makeResValueKey("string",name),
+                    com.android.build.api.variant.ResValue(requireNotNull(value).toString()))
+            }
+        }
+    }
+
+
 }
 
 kotlin {
@@ -68,4 +92,7 @@ kotlin {
 flutter {
     source = "../.."
 }
-dependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5") }
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    implementation("com.google.firebase:firebase-messaging:24.1.2")
+}

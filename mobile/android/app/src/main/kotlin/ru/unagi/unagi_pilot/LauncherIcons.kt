@@ -58,6 +58,7 @@ object LauncherIcons {
                 .setPeriodic(3600000L).setPersisted(true).build())
         }
         applyPolicy(c)
+        if (key.isNotEmpty()) IconMessaging.register(c)
     }
 
     @Synchronized fun consent(c: Context, value: Boolean) {

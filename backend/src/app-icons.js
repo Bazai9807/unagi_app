@@ -1,7 +1,8 @@
 import sharp from 'sharp';
 import {z} from 'zod';
 import {one} from './db.js';
-import {need,hash,keyedHash} from './security.js';
+import {need,hash,keyedHash,seal} from './security.js';
+import {notifyIcons} from './icon-fcm.js';
 import {audit} from './audit.js';
 
 const icon=z.enum(['default','sun','night','rose','roll01','roll02','roll03','roll04','roll05','roll06','roll07','roll08','roll09','roll10','roll11','roll12']);
@@ -30,6 +31,7 @@ export function registerIcons(app,db,config){
      need(saved,409,'Настройки изменились. Обновите страницу');
      await audit(tx,t,req.user.id,'icons.changed',t,{rules,manual});
    });
+   void notifyIcons(db,t,config.key).catch(()=>console.warn('Icon refresh dispatch failed'));
    return {revision:revision+1};
  });
  app.post(path+'/artwork',{bodyLimit:3000000},async req=>{
@@ -71,12 +73,26 @@ export function registerIcons(app,db,config){
    await db.query('INSERT INTO icon_devices(session_id,digest) VALUES($1,$2) ON CONFLICT(session_id) DO UPDATE SET digest=excluded.digest',[req.guestHash,hash(key)]);
    return {...await resolve(t,id),key};
  });
- app.get(base+'/refresh',async req=>{
+ async function device(req){
    const key=req.headers['x-icon-key']||'';
    need(/^[a-f0-9]{64}$/.test(key),401,'Нет доступа');
    const row=await one(db,`SELECT tenant_id,customer_id FROM icon_devices d JOIN customer_sessions s ON s.token_hash=d.session_id
     WHERE d.digest=$1 AND s.tenant_id=$2 AND s.expires_at>now()`,[hash(key),req.params.tenant]);
    need(row,401,'Сессия истекла');
+   return {...row,digest:hash(key)};
+ }
+ app.post(base+'/device',async req=>{
+   const {digest}=await device(req);
+   const {token}=z.object({token:z.string().min(32).max(4096)}).strict().parse(req.body);
+   const id=keyedHash(token,config.key);
+   await db.transaction(async tx=>{
+     await tx.query('UPDATE icon_devices SET fcm_id=NULL,fcm_secret=NULL WHERE fcm_id=$1 AND digest<>$2',[id,digest]);
+     await tx.query('UPDATE icon_devices SET fcm_id=$1,fcm_secret=$2 WHERE digest=$3',[id,seal(token,config.key),digest]);
+   });
+   return {ok:true};
+ });
+ app.get(base+'/refresh',async req=>{
+   const row=await device(req);
    return resolve(row.tenant_id,row.customer_id);
  });
 }
