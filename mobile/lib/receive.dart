@@ -155,6 +155,7 @@ class _ReceiveState extends State<Receive> {
       key: ValueKey((title, title == 'Дом' ? (street?[0]) : null)),
       title: title,
       initial: title == 'Дом' ? (house?[0]) : (street?[0]),
+      enabled: title != 'Дом' || street != null,
       choices: choices,
       onChange: onChange,
     );
@@ -164,6 +165,62 @@ class _ReceiveState extends State<Receive> {
     delivery = pickup != false || house == null
         ? null
         : widget.cart.delivery(house![1]);
+  }
+
+  int flatRevision = 0;
+  void clearPreviousFlat() {
+    if (house == null) return;
+    flat = '';
+    flatRevision++;
+  }
+
+  Widget deliveryCard(Json data) {
+    final offer = data['delivery'];
+    final theme = Theme.of(context);
+    final heading = theme.textTheme.titleLarge?.copyWith(
+      fontWeight: FontWeight.w700,
+    );
+    return panel(
+      inset: const EdgeInsets.all(16),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              Text('Доставка', style: heading),
+              Text(price(data['deliveryFeeMinor']), style: heading),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.schedule, size: 20, color: orange),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  "${offer['minutes']} мин",
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            offer['branchName'],
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Basket get cart => widget.cart;
@@ -791,72 +848,61 @@ class _ReceiveState extends State<Receive> {
                                       ),
                                     );
                                   }
-                                  if (!snapshot.hasData) {
-                                    return const LinearProgressIndicator();
-                                  }
                                   return Column(
                                     children: [
+                                      if (!snapshot.hasData)
+                                        const LinearProgressIndicator(),
                                       panel(
                                         autocomplete(
                                           'Город и улица',
-                                          snapshot.requireData['streets'],
+                                          snapshot.data?['streets'] ?? const [],
                                           (s) => setState(() {
+                                            clearPreviousFlat();
                                             street = s;
                                             resetTime();
                                             house = null;
-                                            flat = '';
                                             section = 'Адрес';
                                             quote();
                                           }),
                                         ),
                                       ),
-                                      if (street != null)
-                                        panel(
-                                          autocomplete(
-                                            'Дом',
-                                            street![1],
-                                            (h) => setState(() {
-                                              house = h;
-                                              resetTime();
-                                              flat = '';
-                                              section = 'Адрес';
-                                              quote();
-                                            }),
-                                          ),
+                                      panel(
+                                        autocomplete(
+                                          'Дом',
+                                          street?[1] ?? const [],
+                                          (h) => setState(() {
+                                            clearPreviousFlat();
+                                            house = h;
+                                            resetTime();
+                                            section = 'Адрес';
+                                            quote();
+                                          }),
                                         ),
+                                      ),
                                     ],
                                   );
                                 },
                               ),
 
-                              if (house != null)
-                                panel(
-                                  TextFormField(
-                                    initialValue: flat,
-                                    maxLength: 20,
-                                    decoration: const InputDecoration(
-                                      border: InputBorder.none,
-                                      labelText: 'Квартира / офис',
-                                    ),
-                                    onChanged: (v) => flat = v,
+                              panel(
+                                TextFormField(
+                                  key: ValueKey(flatRevision),
+                                  initialValue: flat,
+                                  maxLength: 20,
+                                  decoration: const InputDecoration(
+                                    counterText: '',
+                                    prefixIcon: Icon(Icons.apartment_outlined),
+                                    border: InputBorder.none,
+                                    labelText: 'Квартира / офис',
                                   ),
+                                  onChanged: (v) => flat = v,
                                 ),
+                              ),
                             ],
                           ),
-                          const SizedBox(height: 10),
                           if (delivery != null)
                             if (data != null)
-                              panel(
-                                ListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  title: Text(
-                                    "${data['delivery']['branchName']} · ${data['delivery']['minutes']} мин",
-                                  ),
-                                  trailing: Text(
-                                    "Доставка ${price(data['deliveryFeeMinor'])}",
-                                  ),
-                                ),
-                              )
+                              deliveryCard(data)
                             else if (result.hasError)
                               TextButton(
                                 onPressed: () => setState(quote),
@@ -1187,12 +1233,14 @@ class _OrderTimeState extends State<_OrderTime> {
 class Suggestions extends StatefulWidget {
   const Suggestions({
     super.key,
+    required this.enabled,
     this.initial,
     required this.title,
     required this.choices,
     required this.onChange,
   });
   final String? initial;
+  final bool enabled;
   final String title;
   final List choices;
   final ValueChanged<List?> onChange;
@@ -1284,6 +1332,7 @@ class _SuggestionsState extends State<Suggestions> {
     return Column(
       children: [
         TextField(
+          enabled: widget.enabled,
           controller: controller,
           focusNode: focus,
           scrollPadding: const EdgeInsets.only(bottom: 200),
@@ -1292,7 +1341,7 @@ class _SuggestionsState extends State<Suggestions> {
             border: InputBorder.none,
             prefixIcon: widget.title == 'Дом'
                 ? const Icon(Icons.home_outlined)
-                : null,
+                : const Icon(Icons.search),
             suffixIcon: widget.title == 'Город и улица'
                 ? IconButton(
                     tooltip: 'Источник адресов',

@@ -37,7 +37,10 @@ class LocalBasket extends Basket {
   Future<int> quote() async => total;
   @override
   Future<Json> delivery(String address) async => {
-    'delivery': {'branchName': 'Точка', 'minutes': 30},
+    'delivery': {
+      'branchName': 'Точка с длинным названием на улице Шамиля Джикаева',
+      'minutes': 75,
+    },
     'totalMinor': total + 5000,
     'deliveryFeeMinor': 5000,
   };
@@ -240,6 +243,8 @@ void main() {
   testWidgets('Pickup is available with incomplete delivery details', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     Future<Json> load(String path) async => path == 'config'
         ? {
             'branches': [
@@ -270,6 +275,10 @@ void main() {
     );
     await tester.tap(find.text('Доставка'));
     await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.search), findsOneWidget);
+    expect(find.text('Дом'), findsOneWidget);
+    expect(find.text('Квартира / офис'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).at(2), '27');
     expect(find.textContaining('OpenStreetMap'), findsNothing);
     await tester.tap(find.byTooltip('Источник адресов'));
     await tester.pumpAndSettle();
@@ -295,11 +304,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Квартира / офис'), findsOneWidget);
     expect(dropdown, findsNothing);
-    expect(find.text('Доставка 50 ₽'), findsOneWidget);
+    expect(find.text('27'), findsOneWidget);
+    expect(find.text('75 мин'), findsOneWidget);
+    expect(find.text('50 ₽'), findsWidgets);
     await tester.enterText(find.byType(TextField).first, 'Лес');
     await tester.pumpAndSettle();
-    expect(find.text('Дом'), findsNothing);
-    expect(find.text('Доставка 50 ₽'), findsNothing);
+    expect(find.text('Дом'), findsOneWidget);
+    expect(find.text('27'), findsNothing);
+    expect(find.text('75 мин'), findsNothing);
     await tester.ensureVisible(find.text('Самовывоз'));
     await tester.tap(find.text('Самовывоз'));
     await tester.pumpAndSettle();
