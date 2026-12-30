@@ -349,6 +349,29 @@ class Quantity extends StatelessWidget {
   }
 }
 
+class MenuScrollPhysics extends ClampingScrollPhysics {
+  const MenuScrollPhysics({super.parent});
+
+  @override
+  MenuScrollPhysics applyTo(ScrollPhysics? ancestor) =>
+      MenuScrollPhysics(parent: buildParent(ancestor));
+
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
+    final fling = super.createBallisticSimulation(position, velocity);
+    if (fling is! ClampingScrollSimulation) return fling;
+    return ClampingScrollSimulation(
+      position: fling.position,
+      velocity: fling.velocity,
+      friction: 0.024,
+      tolerance: fling.tolerance,
+    );
+  }
+}
+
 class Store extends StatefulWidget {
   const Store({super.key, required this.cart, required this.active});
   final Basket cart;
@@ -746,7 +769,7 @@ class _StoreState extends State<Store> {
   Widget department(int i) => CustomScrollView(
     key: PageStorageKey(i),
     controller: scrolls[i],
-    physics: const ClampingScrollPhysics(),
+    physics: const MenuScrollPhysics(),
     slivers: [
       for (final s in menu.departments[i].sections) ...[
         SliverToBoxAdapter(
@@ -780,6 +803,7 @@ class _StoreState extends State<Store> {
     if (matches.isEmpty) return const Center(child: Text('Ничего не нашлось'));
     return CustomScrollView(
       key: ValueKey(query),
+      physics: const MenuScrollPhysics(),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
         grid(matches),
@@ -1136,11 +1160,14 @@ class _StoreState extends State<Store> {
                   duration: const Duration(milliseconds: 290),
                   curve: Curves.easeOutCubic,
                   bottom: safe.bottom + (closed ? 156 : 12),
+                  left: 16,
                   right: 16,
-                  child: FilledButton.icon(
-                    onPressed: basket,
-                    icon: const Icon(Icons.shopping_bag_outlined),
-                    label: Text('Корзина   ${price(cart.total)}'),
+                  child: Center(
+                    child: FilledButton.icon(
+                      onPressed: basket,
+                      icon: const Icon(Icons.shopping_bag_outlined),
+                      label: Text('Корзина   ${price(cart.total)}'),
+                    ),
                   ),
                 ),
             ],

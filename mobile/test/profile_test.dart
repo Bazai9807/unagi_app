@@ -6,6 +6,31 @@ import 'package:unagi_pilot/catalog.dart';
 import 'catalog_test.dart' show sample;
 
 void main() {
+  test('Vertical menu coasts less without changing launch speed', () {
+    final metrics = FixedScrollMetrics(
+      minScrollExtent: 0,
+      maxScrollExtent: 20000,
+      pixels: 10000,
+      viewportDimension: 780,
+      axisDirection: AxisDirection.down,
+      devicePixelRatio: 3,
+    );
+    for (final speed in [-3000.0, 1000.0, 4000.0]) {
+      final old = const ClampingScrollPhysics().createBallisticSimulation(
+        metrics,
+        speed,
+      )!;
+      final current = const MenuScrollPhysics().createBallisticSimulation(
+        metrics,
+        speed,
+      )!;
+      expect(current.dx(0), closeTo(old.dx(0), 0.01));
+      expect(
+        (current.x(10) - metrics.pixels) / (old.x(10) - metrics.pixels),
+        closeTo(0.71, 0.01),
+      );
+    }
+  });
   testWidgets('Counter replaces plus and removes last item', (t) async {
     t.view.physicalSize = const Size(360, 780);
     t.view.devicePixelRatio = 1;
@@ -18,6 +43,10 @@ void main() {
     await t.tap(find.byTooltip('Добавить').first);
     await t.pumpAndSettle();
     expect(find.byType(Quantity), findsOneWidget);
+    expect(
+      t.getCenter(find.byWidgetPredicate((w) => w is FilledButton)).dx,
+      180,
+    );
     await t.tap(find.byTooltip('Увеличить'));
     await t.pumpAndSettle();
     expect(basket.lines.values.single.count, 2);
