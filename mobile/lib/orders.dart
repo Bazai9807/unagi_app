@@ -215,13 +215,27 @@ String destination(Json o) => o['mode'] == 'pickup'
     : o['address'] ?? o['branch'] ?? 'Доставка';
 
 class TrackingBar extends StatefulWidget {
-  const TrackingBar({super.key});
+  const TrackingBar({
+    super.key,
+    required this.total,
+    required this.hasItems,
+    required this.onBasket,
+  });
+  final int total;
+  final bool hasItems;
+  final VoidCallback onBasket;
   @override
   State<TrackingBar> createState() => _TrackingBarState();
 }
 
 class _TrackingBarState extends State<TrackingBar> {
   double x = 0;
+  @override
+  void didUpdateWidget(TrackingBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.hasItems) x = 0;
+  }
+
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<List<Json>>(
     valueListenable: tracker,
@@ -233,13 +247,15 @@ class _TrackingBarState extends State<TrackingBar> {
         offset: Offset(x, 0),
         duration: const Duration(milliseconds: 220),
         child: GestureDetector(
-          onHorizontalDragEnd: (d) => setState(
-            () => x = x != 0
-                ? 0
-                : (d.primaryVelocity ?? 0) < 0
-                ? -.95
-                : .95,
-          ),
+          onHorizontalDragEnd: widget.hasItems
+              ? null
+              : (d) => setState(
+                  () => x = x != 0
+                      ? 0
+                      : (d.primaryVelocity ?? 0) < 0
+                      ? -.95
+                      : .95,
+                ),
           onTap: () {
             if (x != 0) {
               setState(() => x = 0);
@@ -248,59 +264,89 @@ class _TrackingBarState extends State<TrackingBar> {
             }
           },
           child: Material(
-            elevation: 8,
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
             borderRadius: appCorners,
             child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '№ ${o['number']} · ${states[o['status']] ?? 'Уточняем'}',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        Text(
-                          destination(o),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (o['stale'] == true)
-                          const Text('Статус уточняется')
-                        else if (o['due'] is int)
-                          Text(
-                            'К ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(o['due'])).format(context)}',
-                          ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            for (final (i, icon) in [
-                              Icons.schedule,
-                              Icons.soup_kitchen_outlined,
-                              Icons.delivery_dining,
-                              Icons.done_all,
-                            ].indexed)
-                              Icon(
-                                icon,
-                                size: 18,
-                                color: i <= step ? orange : muted,
+                            Text(
+                              '№ ${o['number']} · ${states[o['status']] ?? 'Уточняем'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            Text(
+                              destination(o),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            if (o['stale'] == true || o['due'] is int)
+                              Text(
+                                o['stale'] == true
+                                    ? 'Статус уточняется'
+                                    : 'К ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(o['due'])).format(context)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall,
                               ),
                           ],
                         ),
-                        LinearProgressIndicator(value: step / 3, color: orange),
-                      ],
-                    ),
-                  ),
-                  if ((o['phone'] ?? '').isNotEmpty)
-                    IconButton(
-                      icon: const Icon(Icons.phone_outlined),
-                      onPressed: () => external(
-                        context,
-                        Uri(scheme: 'tel', path: o['phone']),
                       ),
-                    ),
+                      if ((o['phone'] ?? '').isNotEmpty)
+                        IconButton(
+                          icon: const Icon(Icons.phone_outlined),
+                          onPressed: () => external(
+                            context,
+                            Uri(scheme: 'tel', path: o['phone']),
+                          ),
+                        ),
+                      if (widget.hasItems)
+                        SizedBox(
+                          width: 96,
+                          child: FilledButton(
+                            style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                            ),
+                            onPressed: widget.onBasket,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const FittedBox(child: Text('Корзина')),
+                                FittedBox(child: Text(price(widget.total))),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      for (final (i, icon) in [
+                        Icons.schedule,
+                        Icons.soup_kitchen_outlined,
+                        Icons.delivery_dining,
+                        Icons.done_all,
+                      ].indexed)
+                        Icon(icon, size: 18, color: i <= step ? orange : muted),
+                    ],
+                  ),
+                  LinearProgressIndicator(value: step / 3, color: orange),
                 ],
               ),
             ),

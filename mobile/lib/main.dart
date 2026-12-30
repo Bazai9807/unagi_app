@@ -408,6 +408,7 @@ class _StoreState extends State<Store> {
   @override
   void initState() {
     super.initState();
+    tracker.addListener(orderChanged);
     tracker.start();
     restaurant.addListener(refreshPoint);
     if (widget.active) checkOnLaunch();
@@ -424,6 +425,7 @@ class _StoreState extends State<Store> {
   @override
   void dispose() {
     restaurant.removeListener(refreshPoint);
+    tracker.removeListener(orderChanged);
     tracker.stop();
     activeSection.dispose();
     for (final sc in scrolls) {
@@ -561,6 +563,64 @@ class _StoreState extends State<Store> {
     }
   }
 
+  bool inBasket = false, checkingOrder = false;
+  String? checkedSession;
+  String? pendingKey;
+  bool hasOrder = tracker.value.isNotEmpty;
+  void orderChanged() {
+    if (hasOrder != tracker.value.isNotEmpty) {
+      setState(() => hasOrder = tracker.value.isNotEmpty);
+    }
+    unawaited(checkPending());
+  }
+
+  Future<void> checkPending() async {
+    final owner = bearer;
+    if (owner == null || checkingOrder || inBasket || cart.lines.isEmpty) {
+      return;
+    }
+    checkingOrder = true;
+    try {
+      if (checkedSession != owner) {
+        final me = await api('auth/me');
+        if (!mounted || owner != bearer) return;
+        pendingKey = "pending.${me['phone']}";
+        checkedSession = owner;
+      }
+      final key = pendingKey!;
+      final raw = await vault.read(key: key);
+      if (raw == null || !mounted || inBasket || owner != bearer) return;
+      final saved = jsonDecode(raw);
+      final flow = Checkout((_) async {
+        if (await vault.read(key: key) == raw) await vault.delete(key: key);
+      }, api)..pending = saved['key'] as String;
+      await flow.submit(
+        {},
+        () async => false,
+        onCreated: () async {
+          if (!mounted || inBasket || owner != bearer) {
+            throw StateError('Session changed');
+          }
+          await completeCart(saved['cart']);
+        },
+      );
+    } catch (_) {
+      // The next tracker refresh retries by key without submitting a new order.
+    } finally {
+      checkingOrder = false;
+    }
+  }
+
+  Future<void> completeCart(String snapshot) async {
+    if (cart.encode() != snapshot) return;
+    cart.lines.clear();
+    if (mounted) setState(() {});
+    final prefs = await SharedPreferences.getInstance();
+    if (cart.lines.isEmpty) {
+      await prefs.remove('unagi.pilot.cart.${menu.revision}');
+    }
+  }
+
   void save() {
     cart.lines.removeWhere((_, line) => line.count <= 0);
     final value = cart.encode();
@@ -617,16 +677,17 @@ class _StoreState extends State<Store> {
   Future<void> basket() async {
     focus.unfocus();
     setState(() => detail = true);
-    final sent = await Navigator.push<bool>(
+    inBasket = true;
+    await Navigator.push<void>(
       context,
-      CupertinoPageRoute(builder: (_) => Receive(cart, save: save)),
+      CupertinoPageRoute(
+        builder: (_) => Receive(cart, save: save, onCreated: completeCart),
+      ),
     );
+    inBasket = false;
     if (!mounted) return;
     setState(() => detail = false);
-    if (sent == true) {
-      cart.lines.clear();
-      save();
-    }
+    unawaited(checkPending());
   }
 
   Widget strip(bool top, List<String> names, int selected) {
@@ -833,6 +894,9 @@ class _StoreState extends State<Store> {
     );
   }
 
+  double get orderHeight => hasOrder
+      ? 110 + (MediaQuery.textScalerOf(context).scale(14) - 14).clamp(0, 12) * 3
+      : 0;
   Widget hero(double top) {
     final slides = menu.covers;
     return Stack(
@@ -959,7 +1023,11 @@ class _StoreState extends State<Store> {
           ),
         ),
         Positioned(
-          bottom: cart.lines.isEmpty ? 40 : 102,
+          bottom: hasOrder
+              ? 40 + orderHeight
+              : cart.lines.isEmpty
+              ? 40
+              : 102,
           left: 0,
           right: 0,
           child: Row(
@@ -990,7 +1058,7 @@ class _StoreState extends State<Store> {
     rowHeight = (size.width - 10) / 2 + 114;
     final closed = !expanded && menu.covers.isNotEmpty;
     final edge = closed
-        ? math.max(0.0, size.height - safe.bottom - 146)
+        ? math.max(0.0, size.height - safe.bottom - 146 - orderHeight)
         : safe.top;
     return Scaffold(
       resizeToAvoidBottomInset: false,
@@ -1062,6 +1130,23 @@ class _StoreState extends State<Store> {
                         },
                         child: Column(
                           children: [
+                            if (hasOrder)
+                              SizedBox(
+                                height: orderHeight,
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    10,
+                                    6,
+                                    10,
+                                    0,
+                                  ),
+                                  child: TrackingBar(
+                                    total: cart.total,
+                                    hasItems: cart.lines.isNotEmpty,
+                                    onBasket: basket,
+                                  ),
+                                ),
+                              ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
                               child: SizedBox(
@@ -1159,19 +1244,8 @@ class _StoreState extends State<Store> {
                     color: Theme.of(context).scaffoldBackgroundColor,
                   ),
                 ),
-              if (MediaQuery.viewInsetsOf(context).bottom == 0)
-                AnimatedPositioned(
-                  duration: const Duration(milliseconds: 290),
-                  curve: Curves.easeOutCubic,
-                  left: 12,
-                  right: 12,
-                  bottom:
-                      safe.bottom +
-                      (closed ? 156 : 0) +
-                      (cart.lines.isEmpty ? 14 : 76),
-                  child: const TrackingBar(),
-                ),
-              if (cart.lines.isNotEmpty &&
+              if (!hasOrder &&
+                  cart.lines.isNotEmpty &&
                   MediaQuery.viewInsetsOf(context).bottom == 0)
                 AnimatedPositioned(
                   duration: const Duration(milliseconds: 290),

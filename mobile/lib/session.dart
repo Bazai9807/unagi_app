@@ -81,7 +81,11 @@ class Checkout {
   final Future<Json> Function(String, Json) send;
   String? pending;
   bool busy = false;
-  Future<Json?> submit(Json body, Future<bool> Function() confirm) async {
+  Future<Json?> submit(
+    Json body,
+    Future<bool> Function() confirm, {
+    Future<void> Function()? onCreated,
+  }) async {
     if (busy) return null;
     busy = true;
     try {
@@ -121,6 +125,9 @@ class Checkout {
               ? 'Сумма требует сверки. Позвоните в ресторан.'
               : 'Ожидаем ответ iiko. Повторно оформлять заказ не нужно.',
         );
+      }
+      if (status != 'rejected' && status != 'cancelled') {
+        await onCreated?.call();
       }
       await persistence(null);
       pending = null;

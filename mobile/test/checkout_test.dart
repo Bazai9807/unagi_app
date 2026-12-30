@@ -3,6 +3,38 @@ import 'package:unagi_pilot/session.dart';
 import 'package:unagi_pilot/catalog.dart';
 
 void main() {
+  test(
+    'Clear only after successful creation, including delayed iiko status',
+    () async {
+      for (final status in [
+        'sending',
+        'review',
+        'cancelled',
+        'rejected',
+        'unconfirmed',
+        'accepted',
+      ]) {
+        var cleared = false;
+        final flow = Checkout((_) async {}, (path, body) async {
+          expect(path, 'orders/status');
+          return {'status': status};
+        })..pending = 'saved';
+        final future = flow.submit(
+          {},
+          () async => fail('duplicate'),
+          onCreated: () async {
+            cleared = true;
+          },
+        );
+        if (['sending', 'review'].contains(status)) {
+          await expectLater(future, throwsA(isA<Problem>()));
+        } else {
+          await future;
+        }
+        expect(cleared, ['unconfirmed', 'accepted'].contains(status));
+      }
+    },
+  );
   const cart = {'totalMinor': 20000};
   test(
     'Requires server eligibility and an exact total before confirmation',

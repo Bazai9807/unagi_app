@@ -1,7 +1,14 @@
 part of 'main.dart';
 
 class Receive extends StatefulWidget {
-  const Receive(this.cart, {super.key, this.load = getApi, this.save});
+  const Receive(
+    this.cart, {
+    super.key,
+    this.load = getApi,
+    this.save,
+    this.onCreated,
+  });
+  final Future<void> Function(String)? onCreated;
   final Future<Json> Function(String) load;
   final Basket cart;
   final VoidCallback? save;
@@ -33,8 +40,17 @@ class _ReceiveState extends State<Receive> {
   String flat = '', comment = '', notice = '';
   int cutlery = 1;
   bool working = false, pending = false;
+  Timer? retry;
+  @override
+  void dispose() {
+    retry?.cancel();
+    super.dispose();
+  }
+
   Future<void> checkout() async {
     if (working) return;
+    retry?.cancel();
+    final rechecking = pending;
     FocusScope.of(context).unfocus();
     setState(() {
       working = true;
@@ -53,6 +69,7 @@ class _ReceiveState extends State<Receive> {
       final snapshot = widget.cart.encode();
       final saved = old == null ? null : jsonDecode(old);
       pending = saved != null;
+      if (rechecking && !pending) return;
       final owner = bearer;
       final flow = Checkout(
         (id) async {
@@ -113,18 +130,24 @@ class _ReceiveState extends State<Receive> {
       }
       Json? result;
       try {
-        result = await flow.submit(payload, () async {
-          if (!mounted ||
-              snapshot != widget.cart.encode() ||
-              ModalRoute.of(context)?.isCurrent != true) {
-            return false;
-          }
-          return confirmAction(
-            context,
-            '$summary\n$payment · ${price(payload['totalMinor'])}\nОтправить реальный заказ в ресторан?',
-            'Отправить заказ',
-          );
-        });
+        result = await flow.submit(
+          payload,
+          () async {
+            if (!mounted ||
+                snapshot != widget.cart.encode() ||
+                ModalRoute.of(context)?.isCurrent != true) {
+              return false;
+            }
+            return confirmAction(
+              context,
+              '$summary\n$payment · ${price(payload['totalMinor'])}\nОтправить реальный заказ в ресторан?',
+              'Отправить заказ',
+            );
+          },
+          onCreated: () async {
+            await widget.onCreated?.call(saved?['cart'] ?? snapshot);
+          },
+        );
       } finally {
         pending = flow.pending != null;
       }
@@ -136,14 +159,20 @@ class _ReceiveState extends State<Receive> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(notice)));
-      Navigator.pop(
-        context,
-        (saved?['cart'] ?? snapshot) == widget.cart.encode(),
-      );
+      Navigator.pop(context);
     } catch (e) {
       notice = message(e);
     } finally {
       if (mounted) setState(() => working = false);
+      if (mounted && pending && bearer != null) {
+        retry = Timer(const Duration(seconds: 10), () {
+          if (mounted &&
+              ModalRoute.of(context)?.isCurrent == true &&
+              bearer != null) {
+            unawaited(checkout());
+          }
+        });
+      }
     }
   }
 

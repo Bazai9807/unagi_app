@@ -6,6 +6,57 @@ import 'package:unagi_pilot/catalog.dart';
 import 'catalog_test.dart' show sample, dish;
 
 void main() {
+  testWidgets(
+    'Active order and basket share one panel above search, completed cart stays empty',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(360, 780));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final basket = Basket(sample());
+      basket.add(basket.menu.dishes['1']!, {});
+      final snapshot = basket.encode();
+      SharedPreferences.setMockInitialValues({'unagi.pilot.cart.12': snapshot});
+      tracker.value = [
+        {
+          'status': 'accepted',
+          'number': '124',
+          'address': 'Лесная, 1',
+          'phone': '123',
+          'due': 123456789,
+        },
+      ];
+      addTearDown(() => tracker.value = []);
+      await t.pumpWidget(MaterialApp(home: Store(cart: basket, active: false)));
+      await t.pumpAndSettle();
+      expect(
+        t.getBottomLeft(find.byType(TrackingBar)).dy,
+        lessThan(t.getTopLeft(find.byType(TextField)).dy),
+      );
+      expect(
+        find.descendant(
+          of: find.byType(TrackingBar),
+          matching: find.text('Корзина'),
+        ),
+        findsOneWidget,
+      );
+      await t.tap(find.text('Корзина'));
+      await t.pumpAndSettle();
+      final receive = t.widget<Receive>(find.byType(Receive));
+      await receive.onCreated!('[]');
+      expect(basket.lines, isNotEmpty);
+      await receive.onCreated!(snapshot);
+      Navigator.pop(t.element(find.byType(Receive)));
+      await t.pumpAndSettle();
+      expect(basket.lines, isEmpty);
+      expect(
+        (await SharedPreferences.getInstance()).getString(
+          'unagi.pilot.cart.12',
+        ),
+        isNull,
+      );
+      expect(find.textContaining('Корзина'), findsNothing);
+      expect(find.byType(TrackingBar), findsOneWidget);
+    },
+  );
   test('Vertical menu coasts half as far as build 207 at the same speed', () {
     final metrics = FixedScrollMetrics(
       minScrollExtent: 0,
