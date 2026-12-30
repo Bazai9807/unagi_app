@@ -1,0 +1,191 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:unagi_pilot/catalog.dart';
+import 'package:unagi_pilot/main.dart';
+import 'package:material_ui/material_ui.dart';
+
+Json dish(String id, String category) => {
+  'id': id,
+  'category': category,
+  'name': 'Ролл $id',
+  'priceMinor': 19900,
+};
+Catalog sample() => Catalog({
+  'revision': 12,
+  'source': 'iiko',
+  'products': [dish('1', 'a'), dish('2', 'b')],
+  'categories': [
+    ['all', 'Всё меню'],
+    ['a', 'Рыба'],
+    ['b', 'Овощи'],
+  ],
+  'parents': [
+    {
+      'name': 'Основное',
+      'categoryIds': ['a'],
+    },
+    {
+      'name': 'Закуски',
+      'categoryIds': ['b'],
+    },
+  ],
+});
+void main() {
+  test('Group rules, defaults, free portions and extras apply per dish', () {
+    final d = Dish({
+      ...dish('1', 'a'),
+      'modifierGroups': [
+        {
+          'restrictions': {'minQuantity': 1, 'maxQuantity': 3},
+          'items': [
+            {
+              'name': 'Соус',
+              'priceMinor': 4900,
+              'restrictions': {
+                'freeQuantity': 1,
+                'defaultQuantity': 1,
+                'maxQuantity': 2,
+              },
+            },
+            {'priceMinor': 100, 'isHidden': true},
+          ],
+        },
+      ],
+    });
+    expect(d.cost({}), isNull);
+    expect(d.cost(d.defaults()), 19900);
+    expect(d.cost({(0, 0): 2}), 24800);
+    expect(d.cost({(0, 0): 3}), isNull);
+    expect(d.cost({(0, 1): 1}), isNull);
+    expect(d.cost({(5, 1): 1}), isNull);
+  });
+  test('Cart keeps IDs, caps quantity and restores from JSON', () {
+    final menu = sample();
+    final basket = Basket(menu);
+    for (int i = 0; i < 32; i++) {
+      basket.add(menu.dishes['1']!, {});
+    }
+    expect(basket.total, 30 * 19900);
+    final restored = Basket(menu)..restore(basket.encode());
+    expect(restored.total, basket.total);
+    expect(restored.encode(), '[["1",30]]');
+    expect(menu.departments.length, 2);
+    expect(price(19950), '199,50 ₽');
+  });
+  testWidgets('Search across groups, open a dish and return to menu', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final basket = Basket(sample());
+    await tester.pumpWidget(
+      MaterialApp(home: Store(cart: basket, active: false)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Рыба'), findsWidgets);
+    await tester.drag(find.text('Ролл 1'), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Ролл 2'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Ролл 1');
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(InkWell, 'Ролл 1').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Состав'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(basket.lines, isEmpty);
+  });
+
+  testWidgets(
+    'Compact phone with a cover keeps the first row behind the fold',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final menu = sample();
+      menu.covers.add({'video': '', 'title': 'UNAGI'});
+      await tester.pumpWidget(
+        MaterialApp(home: Store(cart: Basket(menu), active: false)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Ролл 1').hitTestable(), findsNothing);
+      await tester.tap(find.byType(TextField));
+      await tester.pumpAndSettle();
+      expect(find.text('Ролл 1').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets('Required extras can be inspected on a compact screen', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final d = Dish({
+      ...dish('1', 'a'),
+      'modifierGroups': [
+        {
+          'name': 'Добавить соус',
+          'restrictions': {'minQuantity': 1, 'maxQuantity': 3},
+          'items': [
+            {
+              'name': 'Соус',
+              'priceMinor': 4900,
+              'restrictions': {'freeQuantity': 0, 'maxQuantity': 2},
+            },
+          ],
+        },
+      ],
+    });
+    await tester.pumpWidget(MaterialApp(home: Details(d, null)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.expand_less));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Соус'));
+    await tester.pumpAndSettle();
+    expect(find.text('248 ₽'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Pickup is available with incomplete delivery details', (
+    tester,
+  ) async {
+    Future<Json> load(String path) async => path == 'config'
+        ? {
+            'branches': [
+              {
+                'id': 'a',
+                'name': 'Точка',
+                'address': 'Адрес',
+                'modes': {'pickup': true},
+              },
+            ],
+          }
+        : {
+            'streets': [
+              [
+                'Город, Лесная',
+                [
+                  ['5', 'abcdef1234567890'],
+                ],
+              ],
+            ],
+          };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: Receive(Basket(sample()), load: load)),
+      ),
+    );
+    await tester.tap(find.text('Доставка'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Лес');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Самовывоз'));
+    await tester.pumpAndSettle();
+    expect(find.text('Точка'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+  });
+}

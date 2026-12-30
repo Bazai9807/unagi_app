@@ -1,0 +1,8 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@android:color/white" />
+    <foreground>
+        <inset android:insetLeft="16%" android:insetRight="16%" android:insetTop="35%" android:insetBottom="35%">
+            <bitmap android:src="@drawable/unagi_logo" android:gravity="fill" android:filter="true" />
+        </inset>
+    </foreground>
+</adaptive-icon>

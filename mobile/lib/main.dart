@@ -1,0 +1,873 @@
+import 'dart:ui' show ImageFilter;
+import 'dart:math' as math;
+
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageRoute;
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:video_player/video_player.dart';
+
+import 'catalog.dart';
+part 'details.dart';
+part 'receive.dart';
+
+const orange = Color(0xffc94d00);
+const muted = Color(0xff93959b);
+const white = Colors.white;
+const dark = Color(0xff161920);
+const tile = Color(0xff141517);
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  runApp(const Unagi());
+}
+
+class Unagi extends StatelessWidget {
+  const Unagi({super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'UNAGI',
+    debugShowCheckedModeBanner: false,
+    locale: const Locale('ru'),
+    supportedLocales: const [Locale('ru')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    theme: ThemeData(
+      brightness: Brightness.dark,
+      scaffoldBackgroundColor: dark,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: orange,
+        brightness: Brightness.dark,
+        primary: orange,
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: orange,
+          foregroundColor: white,
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 17),
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: dark,
+        showDragHandle: true,
+      ),
+    ),
+    home: const Start(),
+  );
+}
+
+class Start extends StatefulWidget {
+  const Start({super.key});
+  @override
+  State<Start> createState() => _StartState();
+}
+
+class _StartState extends State<Start> {
+  late Future<Basket> future = load();
+  bool opening = true;
+  bool showIntro = true;
+  Future<Basket> load() async {
+    final catalog = Catalog(await getApi('published-menu/unagi-1'));
+    final cart = Basket(catalog);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      cart.restore(
+        prefs.getString('unagi.pilot.cart.${catalog.revision}') ?? '[]',
+      );
+    } catch (_) {
+      /* Corrupt device cache must not block opening the menu. */
+    }
+    return cart;
+  }
+
+  void finish() {
+    if (!mounted || !opening) return;
+    setState(() => opening = false);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    Future.delayed(const Duration(seconds: 9), finish);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    resizeToAvoidBottomInset: false,
+    body: Stack(
+      fit: StackFit.expand,
+      children: [
+        FutureBuilder(
+          future: future,
+          builder: (context, snapshot) {
+            if (snapshot.hasData) {
+              return Store(cart: snapshot.requireData, active: !opening);
+            }
+            if (snapshot.hasError) {
+              return Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Не удалось загрузить меню'),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: () => setState(() => future = load()),
+                      child: const Text('Попробовать ещё раз'),
+                    ),
+                  ],
+                ),
+              );
+            }
+            return const Center(child: CircularProgressIndicator());
+          },
+        ),
+        if (showIntro)
+          IgnorePointer(
+            ignoring: !opening,
+            child: AnimatedOpacity(
+              opacity: opening ? 1 : 0,
+              duration: const Duration(seconds: 1),
+              onEnd: () {
+                if (mounted && !opening) setState(() => showIntro = false);
+              },
+              child: ColoredBox(
+                color: const Color(0xffec7019),
+                child: Film('assets/unagi-intro.mp4', end: finish),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+class Film extends StatefulWidget {
+  const Film(
+    this.url, {
+    super.key,
+    this.end,
+    this.silent = true,
+    this.poster = '',
+  });
+  final String url, poster;
+  final VoidCallback? end;
+  final bool silent;
+  @override
+  State<Film> createState() => _FilmState();
+}
+
+class _FilmState extends State<Film> {
+  late final VideoPlayerController video;
+  late bool silent = widget.silent;
+  bool ready = false;
+  void check() {
+    if (video.value.isCompleted || video.value.hasError) widget.end?.call();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    video = widget.end != null
+        ? VideoPlayerController.asset(widget.url)
+        : VideoPlayerController.networkUrl(Uri.parse(widget.url));
+    play();
+  }
+
+  Future<void> play() async {
+    try {
+      await video.initialize();
+      if (!mounted) return;
+      video.addListener(check);
+      await video.setLooping(widget.end == null);
+      await video.setVolume(silent ? 0 : 1);
+      if (!mounted) return;
+      await video.play();
+      if (mounted) setState(() => ready = true);
+    } catch (_) {
+      if (mounted) widget.end?.call();
+    }
+  }
+
+  @override
+  void dispose() {
+    video.removeListener(check);
+    video.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!ready) {
+      return widget.poster.isEmpty
+          ? const SizedBox.expand()
+          : photo(widget.poster, width: 1080);
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ClipRect(
+          child: FittedBox(
+            fit: widget.end == null ? BoxFit.cover : BoxFit.contain,
+            child: SizedBox.fromSize(
+              size: video.value.size,
+              child: VideoPlayer(video),
+            ),
+          ),
+        ),
+        if (!widget.silent)
+          Positioned(
+            right: 12,
+            top: MediaQuery.paddingOf(context).top + 4,
+            child: IconButton(
+              tooltip: silent ? 'Включить звук' : 'Выключить звук',
+              icon: Icon(
+                silent ? Icons.volume_off_outlined : Icons.volume_up_outlined,
+                size: 20,
+              ),
+              onPressed: () {
+                setState(() => silent = !silent);
+                video.setVolume(silent ? 0 : 1);
+              },
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+String frame(String url) => url.replaceFirst(RegExp(r'\.mp4$'), '.jpg');
+Widget photo(String url, {int width = 650}) {
+  const empty = ColoredBox(
+    color: tile,
+    child: Center(child: Icon(Icons.restaurant_outlined, color: muted)),
+  );
+  if (url.isEmpty) return empty;
+  return Image.network(
+    url,
+    fit: BoxFit.cover,
+    cacheWidth: width,
+    errorBuilder: (_, _, _) => empty,
+  );
+}
+
+class Store extends StatefulWidget {
+  const Store({super.key, required this.cart, required this.active});
+  final Basket cart;
+  final bool active;
+  @override
+  State<Store> createState() => _StoreState();
+}
+
+class _StoreState extends State<Store> {
+  Basket get cart => widget.cart;
+  Catalog get menu => cart.menu;
+  late final List<ScrollController> scrolls = List.generate(
+    menu.departments.length,
+    (_) => ScrollController(),
+  );
+  final pages = PageController(), heroPages = PageController();
+  final search = TextEditingController();
+  final focus = FocusNode();
+  final parentStrip = ScrollController(), childStrip = ScrollController();
+  final keys = <String, GlobalKey>{};
+  int parent = 0, child = 0, cover = 0;
+  bool expanded = false, detail = false, allowClose = false;
+  String query = '';
+  int? scrollingTo;
+  double rowHeight = 0, drag = 0;
+  Department get current => menu.departments[parent];
+  List<Section> get sections => current.sections;
+  @override
+  void initState() {
+    super.initState();
+    for (final (i, sc) in scrolls.indexed) {
+      sc.addListener(() {
+        if (i == parent) track();
+      });
+    }
+    focus.addListener(() {
+      if (focus.hasFocus) expand(true);
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final sc in scrolls) {
+      sc.dispose();
+    }
+    pages.dispose();
+    heroPages.dispose();
+    focus.dispose();
+    search.dispose();
+    parentStrip.dispose();
+    childStrip.dispose();
+    super.dispose();
+  }
+
+  void expand(bool value) {
+    if (menu.covers.isEmpty && !value) return;
+    if (!value) focus.unfocus();
+    if (mounted && expanded != value) setState(() => expanded = value);
+  }
+
+  double offset(int n) => sections
+      .take(n)
+      .fold<double>(
+        0,
+        (sum, s) => sum + 54 + ((s.items.length + 1) ~/ 2) * rowHeight,
+      );
+  void centerTab(bool top, int n) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = keys['$top-$n']?.currentContext;
+      if (ctx != null) {
+        Scrollable.of(ctx).position.ensureVisible(
+          ctx.findRenderObject()!,
+          alignment: .5,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  void track() {
+    final sc = scrolls[parent];
+    if (!sc.hasClients || query.isNotEmpty || scrollingTo != null) return;
+    var index = 0;
+    while (index + 1 < sections.length && offset(index + 1) <= sc.offset + 16) {
+      index++;
+    }
+    if (sc.position.maxScrollExtent > 0 && sc.position.extentAfter <= 1) {
+      index = sections.length - 1;
+    }
+    if (index != child) {
+      setState(() => child = index);
+      centerTab(false, index);
+    }
+  }
+
+  void change(int i) {
+    focus.unfocus();
+    setState(() {
+      parent = i;
+      child = 0;
+      scrollingTo = null;
+    });
+    centerTab(true, i);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        track();
+        centerTab(false, child);
+      }
+    });
+  }
+
+  Future<void> jump(int i) async {
+    expand(true);
+    final sc = scrolls[parent];
+    if (!sc.hasClients) return;
+    setState(() {
+      scrollingTo = i;
+      child = i;
+    });
+    centerTab(false, i);
+    await sc.animateTo(
+      offset(i).clamp(0, sc.position.maxScrollExtent),
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+    );
+    if (mounted && scrollingTo == i) {
+      scrollingTo = null;
+    }
+  }
+
+  void save() {
+    final value = cart.encode();
+    SharedPreferences.getInstance().then(
+      (prefs) => prefs.setString('unagi.pilot.cart.${menu.revision}', value),
+    );
+    setState(() {});
+  }
+
+  void add(Dish dish, Picks picks) {
+    if (cart.lines.length >= 50 && !cart.lines.containsKey(dish.id)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('В корзине уже 50 разных блюд')),
+      );
+      return;
+    }
+    cart.add(dish, picks);
+    save();
+  }
+
+  Future<void> open(Dish dish) async {
+    focus.unfocus();
+    setState(() => detail = true);
+    final picks = await Navigator.push<Picks>(
+      context,
+      CupertinoPageRoute(
+        builder: (_) => Details(dish, cart.lines[dish.id]?.options),
+      ),
+    );
+    if (!mounted) return;
+    setState(() => detail = false);
+    if (picks != null) add(dish, picks);
+  }
+
+  Future<void> basket() async {
+    focus.unfocus();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => CartSheet(cart, save),
+    );
+  }
+
+  Widget strip(bool top, List<String> names, int selected) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      controller: top ? parentStrip : childStrip,
+      physics: const ClampingScrollPhysics(),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Row(
+        children: [
+          for (final (i, name) in names.indexed)
+            Semantics(
+              button: true,
+              selected: selected == i,
+              child: GestureDetector(
+                key: keys.putIfAbsent('$top-$i', () => GlobalKey()),
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  expand(true);
+                  if (top) {
+                    pages.animateToPage(
+                      i,
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.easeOutCubic,
+                    );
+                  } else {
+                    jump(i);
+                  }
+                },
+                child: Container(
+                  height: top ? 40 : 36,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 230),
+                    curve: Curves.easeOut,
+                    style: TextStyle(
+                      fontSize:
+                          (top ? 18.0 : 14.0) * (i == selected ? 1.18 : 1),
+                      color: selected == i ? (top ? orange : white) : muted,
+                      fontWeight: i == selected
+                          ? FontWeight.w700
+                          : FontWeight.w400,
+                    ),
+                    child: Text(name),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget card(Dish d) => Material(
+    color: tile,
+    clipBehavior: Clip.antiAlias,
+    borderRadius: BorderRadius.circular(22),
+    child: InkWell(
+      onTap: () => open(d),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: photo(d.photo)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 9, 10, 0),
+            child: Text(
+              d.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16, height: 1.13),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 6, 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      price(d.data['priceMinor']),
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton.filled(
+                  style: IconButton.styleFrom(
+                    backgroundColor: const Color(0xff303034),
+                    foregroundColor: white,
+                    minimumSize: const Size.square(36),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: () => d.groups.isEmpty ? add(d, {}) : open(d),
+                  tooltip: d.groups.isEmpty ? 'Добавить' : 'Настроить',
+                  icon: Icon(
+                    d.groups.isEmpty ? Icons.add : Icons.chevron_right,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+  Widget grid(List<Dish> items) => SliverGrid(
+    delegate: SliverChildBuilderDelegate(
+      (_, i) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: card(items[i]),
+      ),
+      childCount: items.length,
+    ),
+    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: 2,
+      crossAxisSpacing: 10,
+      mainAxisExtent: rowHeight,
+    ),
+  );
+  Widget department(int i) => CustomScrollView(
+    key: PageStorageKey(i),
+    controller: scrolls[i],
+    physics: const ClampingScrollPhysics(),
+    slivers: [
+      for (final s in menu.departments[i].sections) ...[
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: 54,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                s.name,
+                style: const TextStyle(fontSize: 23),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ),
+        grid(s.items),
+      ],
+      const SliverToBoxAdapter(child: SizedBox(height: 104)),
+    ],
+  );
+  Widget results() {
+    final matches = menu.dishes.values
+        .where(
+          (d) => '${d.name} ${d.description}'.toLowerCase().contains(query),
+        )
+        .toList();
+    if (matches.isEmpty) return const Center(child: Text('Ничего не нашлось'));
+    return CustomScrollView(
+      key: ValueKey(query),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      slivers: [
+        grid(matches),
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: 104 + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget hero(double top) {
+    final slides = menu.covers;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        PageView.builder(
+          controller: heroPages,
+          itemCount: slides.length,
+          onPageChanged: (i) => setState(() => cover = i),
+          itemBuilder: (_, i) {
+            final slide = slides[i], dish = menu.dishes[slide['productId']];
+            return GestureDetector(
+              onTap: dish == null ? null : () => open(dish),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (i == cover && widget.active && !detail && !expanded)
+                    Film(slide['video'], poster: frame(slide['video']))
+                  else
+                    photo(frame(slide['video']), width: 1080),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black54,
+                          Colors.transparent,
+                          Colors.black26,
+                        ],
+                        stops: [0, .42, 1],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: top + 70,
+                    left: 24,
+                    right: 24,
+                    child: Text(
+                      slide['title'] ?? '',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: white,
+                        fontSize: 26,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+        Positioned(
+          top: top + 8,
+          left: 16,
+          child: Image.asset(
+            'assets/unagi-logo.png',
+            width: 94,
+            height: 46,
+            fit: BoxFit.contain,
+          ),
+        ),
+        Positioned(
+          bottom: 40,
+          left: 0,
+          right: 0,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (int i = 0; i < slides.length; i++)
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  margin: const EdgeInsets.all(4),
+                  height: 6,
+                  width: cover == i ? 22 : 6,
+                  decoration: BoxDecoration(
+                    color: cover == i ? white : Colors.white54,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context),
+        safe = MediaQuery.viewPaddingOf(context);
+    rowHeight = (size.width - 38) / 2 + 114;
+    final closed = !expanded && menu.covers.isNotEmpty;
+    final edge = closed
+        ? math.max(0.0, size.height - safe.bottom - 146)
+        : safe.top;
+    return Scaffold(
+      resizeToAvoidBottomInset: false,
+      body: Listener(
+        onPointerDown: (event) {
+          drag = 0;
+          allowClose =
+              expanded &&
+              query.isEmpty &&
+              scrolls[parent].hasClients &&
+              scrolls[parent].offset <= 0;
+        },
+        onPointerMove: (event) {
+          if (!allowClose) return;
+          if (event.delta.dx.abs() > event.delta.dy.abs() && drag == 0) {
+            allowClose = false;
+            return;
+          }
+          drag += event.delta.dy;
+          if (drag < -4) allowClose = false;
+          if (drag > 70) {
+            allowClose = false;
+            expand(false);
+          }
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onVerticalDragStart: (_) => drag = 0,
+          onVerticalDragUpdate: (d) => drag += d.delta.dy,
+          onVerticalDragEnd: (d) {
+            if (drag < -16 || d.velocity.pixelsPerSecond.dy < -250) {
+              expand(true);
+            }
+          },
+          child: Stack(
+            children: [
+              if (menu.covers.isNotEmpty)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: size.height - safe.bottom - 120,
+                  child: hero(safe.top),
+                ),
+              AnimatedPositioned(
+                key: const ValueKey('menu'),
+                duration: const Duration(milliseconds: 290),
+                curve: Curves.easeOutCubic,
+                left: 0,
+                right: 0,
+                top: edge,
+                bottom: 0,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: dark,
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(closed ? 26 : 0),
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onVerticalDragStart: (_) => drag = 0,
+                        onVerticalDragUpdate: (d) => drag += d.delta.dy,
+                        onVerticalDragEnd: (_) {
+                          if (drag < -12) expand(true);
+                          if (drag > 24 && query.isEmpty) expand(false);
+                        },
+                        child: Column(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                              child: SizedBox(
+                                height: 46,
+                                child: TextField(
+                                  focusNode: focus,
+                                  controller: search,
+                                  onTap: () => expand(true),
+                                  onChanged: (s) => setState(
+                                    () => query = s.trim().toLowerCase(),
+                                  ),
+                                  decoration: InputDecoration(
+                                    filled: true,
+                                    fillColor: const Color(0xff22252b),
+                                    hintText: 'Найти любимое блюдо',
+                                    prefixIcon: const Icon(Icons.search),
+                                    suffixIcon: query.isEmpty
+                                        ? null
+                                        : IconButton(
+                                            icon: const Icon(Icons.clear),
+                                            onPressed: () {
+                                              search.clear();
+                                              setState(() => query = '');
+                                              focus.unfocus();
+                                            },
+                                          ),
+                                    contentPadding: EdgeInsets.zero,
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(16),
+                                      borderSide: BorderSide.none,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (query.isEmpty) ...[
+                              strip(
+                                true,
+                                menu.departments.map((e) => e.name).toList(),
+                                parent,
+                              ),
+                              strip(
+                                false,
+                                sections.map((s) => s.name).toList(),
+                                child,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: IgnorePointer(
+                          ignoring: closed,
+                          child: Opacity(
+                            opacity: closed ? 0 : 1,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  Offstage(
+                                    offstage: query.isNotEmpty,
+                                    child: PageView.builder(
+                                      controller: pages,
+                                      itemCount: menu.departments.length,
+                                      onPageChanged: change,
+                                      itemBuilder: (_, i) => department(i),
+                                    ),
+                                  ),
+                                  if (query.isNotEmpty) results(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (!closed)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: safe.top,
+                  child: const ColoredBox(color: dark),
+                ),
+              if (cart.lines.isNotEmpty &&
+                  MediaQuery.viewInsetsOf(context).bottom == 0)
+                Positioned(
+                  bottom: safe.bottom + 12,
+                  right: 16,
+                  child: FilledButton.icon(
+                    onPressed: basket,
+                    icon: const Icon(Icons.shopping_bag_outlined),
+                    label: Text('Корзина   ${price(cart.total)}'),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
