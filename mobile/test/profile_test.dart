@@ -106,6 +106,42 @@ void main() {
     expect(calls, 2);
   });
   testWidgets(
+    'Reduced motion stops card sway but leaves the barcode accessible',
+    (t) async {
+      await t.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: MediaQuery(
+              data: MediaQueryData(disableAnimations: true),
+              child: SizedBox(
+                width: 280,
+                child: BonusCard({'number': '123456789'}),
+              ),
+            ),
+          ),
+        ),
+      );
+      final card = find.byType(BonusCard);
+      final transform = find
+          .descendant(of: card, matching: find.byType(Transform))
+          .first;
+      for (var step = 0; step < 3; step++) {
+        if (step > 0) await t.tap(card);
+        await t.pumpAndSettle();
+        await t.pump(const Duration(milliseconds: 1500));
+        expect(t.widget<Transform>(transform).transform.entry(0, 2), 0);
+        expect(
+          find.text('123456789'),
+          step == 1 ? findsOneWidget : findsNothing,
+        );
+      }
+    },
+    variant: TargetPlatformVariant(<TargetPlatform>{
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+  testWidgets(
     'Bonus card distinguishes zero from unavailable and fits narrow phones',
     (t) async {
       await t.pumpWidget(
