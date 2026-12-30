@@ -181,11 +181,12 @@ void main() {
     );
     await tester.tap(find.text('Доставка'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Лес');
+    await tester.enterText(find.byType(TextField).first, 'Лес');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Самовывоз'));
     await tester.pumpAndSettle();
     expect(find.text('Точка'), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Город и улица'), findsNothing);
+    expect(find.text('Комментарий к заказу'), findsOneWidget);
   });
 }

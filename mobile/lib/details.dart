@@ -260,113 +260,118 @@ class _DetailsState extends State<Details> {
     final nutrition = dish.data['nutritions'];
     String per(String k) =>
         nutrition?[k] is num ? (nutrition[k] * 100).toStringAsFixed(1) : '—';
-    return Scaffold(
-      body: GestureDetector(
-        onHorizontalDragEnd: (d) {
-          if ((d.primaryVelocity ?? 0) > 260) Navigator.maybePop(context);
-        },
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (dish.video.isEmpty)
-              photo(dish.photo, width: 1080)
-            else
-              Film(dish.video, silent: false, poster: frame(dish.video)),
-            const IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.black87,
-                      Colors.transparent,
-                      Colors.black45,
-                    ],
-                    stops: [0, .38, 1],
+    return Theme(
+      data: ThemeData.dark().copyWith(
+        colorScheme: const ColorScheme.dark(primary: orange, onPrimary: white),
+      ),
+      child: Scaffold(
+        body: GestureDetector(
+          onHorizontalDragEnd: (d) {
+            if ((d.primaryVelocity ?? 0) > 260) Navigator.maybePop(context);
+          },
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (dish.video.isEmpty)
+                photo(dish.photo, width: 1080)
+              else
+                Film(dish.video, silent: false, poster: frame(dish.video)),
+              const IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.black87,
+                        Colors.transparent,
+                        Colors.black45,
+                      ],
+                      stops: [0, .38, 1],
+                    ),
                   ),
                 ),
               ),
-            ),
-            if (dish.groups.isNotEmpty) modifiers(safe.top),
-            Positioned(
-              top: safe.top + 4,
-              left: 42,
-              right: 42,
-              child: Column(
-                children: [
-                  Text(
-                    dish.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 24,
-                      height: 1.12,
-                      color: white,
-                    ),
-                  ),
-                  if (!expanded) ...[
-                    const SizedBox(height: 8),
+              if (dish.groups.isNotEmpty) modifiers(safe.top),
+              Positioned(
+                top: safe.top + 4,
+                left: 42,
+                right: 42,
+                child: Column(
+                  children: [
                     Text(
-                      nutrition == null
-                          ? 'КБЖУ не указаны'
-                          : 'На 100 г · ${per('energy')} ккал\nБ ${per('proteins')}   Ж ${per('fats')}   У ${per('carbs')}',
+                      dish.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 8),
-                    TextButton.icon(
-                      style: TextButton.styleFrom(
-                        backgroundColor: const Color(0xccdddddd),
-                        foregroundColor: Colors.black,
+                      style: const TextStyle(
+                        fontSize: 24,
+                        height: 1.12,
+                        color: white,
                       ),
-                      onPressed: composition,
-                      icon: const Icon(Icons.expand_more),
-                      label: const Text('Состав'),
                     ),
+                    if (!expanded) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        nutrition == null
+                            ? 'КБЖУ не указаны'
+                            : 'На 100 г · ${per('energy')} ккал\nБ ${per('proteins')}   Ж ${per('fats')}   У ${per('carbs')}',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          backgroundColor: const Color(0xccdddddd),
+                          foregroundColor: Colors.black,
+                        ),
+                        onPressed: composition,
+                        icon: const Icon(Icons.expand_more),
+                        label: const Text('Состав'),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-            Positioned(
-              right: 16,
-              left: 16,
-              bottom: safe.bottom + 12,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton.icon(
-                  onPressed: valid != null
-                      ? () => Navigator.pop(context, picks)
-                      : () {
-                          if (panel.isAttached) {
-                            panel.animateTo(
-                              1,
-                              duration: const Duration(milliseconds: 300),
-                              curve: Curves.easeOut,
+              Positioned(
+                right: 16,
+                left: 16,
+                bottom: safe.bottom + 12,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.icon(
+                    onPressed: valid != null
+                        ? () => Navigator.pop(context, picks)
+                        : () {
+                            if (panel.isAttached) {
+                              panel.animateTo(
+                                1,
+                                duration: const Duration(milliseconds: 300),
+                                curve: Curves.easeOut,
+                              );
+                            }
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Проверьте обязательные добавки'),
+                              ),
                             );
-                          }
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Проверьте обязательные добавки'),
-                            ),
-                          );
-                        },
-                  icon: Icon(
-                    widget.previous != null && dish.groups.isNotEmpty
-                        ? Icons.check
-                        : Icons.add,
-                  ),
-                  label: Text(
-                    price(amount),
-                    style: const TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w600,
+                          },
+                    icon: Icon(
+                      widget.previous != null && dish.groups.isNotEmpty
+                          ? Icons.check
+                          : Icons.add,
+                    ),
+                    label: Text(
+                      price(amount),
+                      style: const TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -494,17 +499,20 @@ class _CartSheetState extends State<CartSheet> {
             },
           ),
           const SizedBox(height: 12),
-          const Text(
-            'Предварительный расчёт. Отправка заказа в этой версии отключена.',
-          ),
-          const SizedBox(height: 10),
           FilledButton(
-            onPressed: () => showModalBottomSheet<void>(
-              context: context,
-              isScrollControlled: true,
-              useSafeArea: true,
-              builder: (_) => Receive(cart),
-            ),
+            onPressed: () async {
+              final sent = await showModalBottomSheet<bool>(
+                context: context,
+                isScrollControlled: true,
+                useSafeArea: true,
+                builder: (_) => Receive(cart),
+              );
+              if (sent == true) {
+                cart.lines.clear();
+                widget.save();
+                if (context.mounted) Navigator.pop(context);
+              }
+            },
             child: const Text('Выбрать способ получения'),
           ),
         ],

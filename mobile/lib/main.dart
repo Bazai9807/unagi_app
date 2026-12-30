@@ -1,3 +1,11 @@
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
+import 'dart:convert';
+import 'dart:async';
+import 'package:barcode_widget/barcode_widget.dart' show BarcodeWidget, Barcode;
+import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'session.dart';
 import 'dart:ui' show ImageFilter;
 import 'dart:math' as math;
 
@@ -9,6 +17,8 @@ import 'package:video_player/video_player.dart';
 
 import 'catalog.dart';
 part 'details.dart';
+part 'account.dart';
+part 'orders.dart';
 part 'receive.dart';
 
 const orange = Color(0xffc94d00);
@@ -21,39 +31,55 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  appearance.value =
+      (await SharedPreferences.getInstance()).getString('unagi.theme') ??
+      'system';
   runApp(const Unagi());
 }
+
+final appearance = ValueNotifier("system");
 
 class Unagi extends StatelessWidget {
   const Unagi({super.key});
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'UNAGI',
-    debugShowCheckedModeBanner: false,
-    locale: const Locale('ru'),
-    supportedLocales: const [Locale('ru')],
-    localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    theme: ThemeData(
-      brightness: Brightness.dark,
-      scaffoldBackgroundColor: dark,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: orange,
-        brightness: Brightness.dark,
-        primary: orange,
+  Widget build(BuildContext context) => ValueListenableBuilder<String>(
+    valueListenable: appearance,
+    builder: (_, mode, child) => MaterialApp(
+      themeMode: ThemeMode.values.firstWhere(
+        (v) => v.name == mode,
+        orElse: () => ThemeMode.system,
       ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: orange,
-          foregroundColor: white,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 17),
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: orange, primary: orange),
+        bottomSheetTheme: const BottomSheetThemeData(showDragHandle: true),
+      ),
+      title: 'UNAGI',
+      debugShowCheckedModeBanner: false,
+      locale: const Locale('ru'),
+      supportedLocales: const [Locale('ru')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      darkTheme: ThemeData(
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: dark,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: orange,
+          brightness: Brightness.dark,
+          primary: orange,
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            backgroundColor: orange,
+            foregroundColor: white,
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 17),
+          ),
+        ),
+        bottomSheetTheme: const BottomSheetThemeData(
+          backgroundColor: dark,
+          showDragHandle: true,
         ),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: dark,
-        showDragHandle: true,
-      ),
+      home: const Start(),
     ),
-    home: const Start(),
   );
 }
 
@@ -281,6 +307,7 @@ class _StoreState extends State<Store> {
   @override
   void initState() {
     super.initState();
+    tracker.start();
     for (final (i, sc) in scrolls.indexed) {
       sc.addListener(() {
         if (i == parent) track();
@@ -293,6 +320,7 @@ class _StoreState extends State<Store> {
 
   @override
   void dispose() {
+    tracker.stop();
     for (final sc in scrolls) {
       sc.dispose();
     }
@@ -463,7 +491,11 @@ class _StoreState extends State<Store> {
                     style: TextStyle(
                       fontSize:
                           (top ? 18.0 : 14.0) * (i == selected ? 1.18 : 1),
-                      color: selected == i ? (top ? orange : white) : muted,
+                      color: selected == i
+                          ? (top
+                                ? orange
+                                : Theme.of(context).colorScheme.onSurface)
+                          : muted,
                       fontWeight: i == selected
                           ? FontWeight.w700
                           : FontWeight.w400,
@@ -479,7 +511,7 @@ class _StoreState extends State<Store> {
   }
 
   Widget card(Dish d) => Material(
-    color: tile,
+    color: Theme.of(context).brightness == Brightness.dark ? tile : white,
     clipBehavior: Clip.antiAlias,
     borderRadius: BorderRadius.circular(22),
     child: InkWell(
@@ -651,6 +683,15 @@ class _StoreState extends State<Store> {
         ),
         Positioned(
           top: top + 8,
+          right: 16,
+          child: IconButton.filledTonal(
+            tooltip: "Профиль",
+            onPressed: () => profile(context),
+            icon: const Icon(Icons.person_outline),
+          ),
+        ),
+        Positioned(
+          top: top + 8,
           left: 16,
           child: Image.asset(
             'assets/unagi-logo.png',
@@ -746,7 +787,7 @@ class _StoreState extends State<Store> {
                 bottom: 0,
                 child: Container(
                   decoration: BoxDecoration(
-                    color: dark,
+                    color: Theme.of(context).scaffoldBackgroundColor,
                     borderRadius: BorderRadius.vertical(
                       top: Radius.circular(closed ? 26 : 0),
                     ),
@@ -776,7 +817,11 @@ class _StoreState extends State<Store> {
                                   ),
                                   decoration: InputDecoration(
                                     filled: true,
-                                    fillColor: const Color(0xff22252b),
+                                    fillColor:
+                                        Theme.of(context).brightness ==
+                                            Brightness.dark
+                                        ? const Color(0xff22252b)
+                                        : const Color(0xffeeeeef),
                                     hintText: 'Найти любимое блюдо',
                                     prefixIcon: const Icon(Icons.search),
                                     suffixIcon: query.isEmpty
@@ -851,7 +896,16 @@ class _StoreState extends State<Store> {
                   right: 0,
                   top: 0,
                   height: safe.top,
-                  child: const ColoredBox(color: dark),
+                  child: ColoredBox(
+                    color: Theme.of(context).scaffoldBackgroundColor,
+                  ),
+                ),
+              if (MediaQuery.viewInsetsOf(context).bottom == 0)
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: safe.bottom + (cart.lines.isEmpty ? 14 : 76),
+                  child: const TrackingBar(),
                 ),
               if (cart.lines.isNotEmpty &&
                   MediaQuery.viewInsetsOf(context).bottom == 0)

@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -6,17 +7,18 @@ plugins {
 
 android {
     namespace = "ru.unagi.unagi_pilot"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "ru.unagi.unagi_pilot"
+        applicationId = "ru.unagi.mobile.preview"
+        manifestPlaceholders["appLabel"] = "Unagi Rolls"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 26
@@ -29,13 +31,26 @@ android {
         versionName = flutter.versionName
     }
 
-    buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+    val upload = file(System.getProperty("user.home") + "/.unagi/google-play-upload.json")
+    if (upload.exists()) {
+        signingConfigs.create("playUpload") {
+            val config = JsonSlurper().parse(upload) as Map<*, *>
+            storeFile = upload.resolveSibling("google-play-upload.p12")
+            storeType = "PKCS12"
+            storePassword = config["password"] as String
+            keyAlias = config["alias"] as String
+            keyPassword = storePassword
         }
     }
+    buildTypes {
+        debug { manifestPlaceholders["appLabel"] = "UNAGI Flutter" }
+        release {
+            signingConfig = signingConfigs.findByName("playUpload")
+        }
+    }
+}
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { it.applicationId.set("ru.unagi.unagi_pilot") }
 }
 
 kotlin {
@@ -47,3 +62,4 @@ kotlin {
 flutter {
     source = "../.."
 }
+dependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5") }

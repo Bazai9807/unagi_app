@@ -114,6 +114,23 @@ class Catalog {
       final dish = Dish(data);
       dishes[dish.id] = dish;
     }
+    String normal(String name) =>
+        name.toLowerCase().replaceFirst(RegExp(r'^[-\s]+'), '').trim();
+    final photos = <String, String>{};
+    for (final d in dishes.values.where((d) => d.photo.isNotEmpty)) {
+      if (d.data['productId'] != null) photos[d.data['productId']] = d.photo;
+      photos.putIfAbsent(normal(d.name), () => d.photo);
+    }
+    for (final d in dishes.values) {
+      for (final g in d.groups) {
+        for (final m in g['items']) {
+          if (m['image'] == null) {
+            final photo = photos[m['id']] ?? photos[normal(m['name'] ?? '')];
+            if (photo != null) m['image'] = photo;
+          }
+        }
+      }
+    }
     final sections = <String, Section>{};
     for (final c in raw['categories']) {
       final items = dishes.values
