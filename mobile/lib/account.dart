@@ -611,6 +611,7 @@ class _BonusCardState extends State<BonusCard>
   }
 
   Widget _card(Json data, List<Json> wallets, bool back) {
+    const ink = Color(0xff351506);
     final rate = data['earnPercent'] ?? 3; // UNAGI Sellkit
     return Container(
       clipBehavior: Clip.antiAlias,
@@ -619,11 +620,11 @@ class _BonusCardState extends State<BonusCard>
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xff3a393b), Color(0xff181819), Color(0xff392112)],
+          colors: [Color(0xffffd477), Color(0xffff9437), Color(0xffff5729)],
         ),
         boxShadow: const [
           BoxShadow(
-            color: Colors.black26,
+            color: Color(0x33f86213),
             offset: Offset(0, 6),
             blurRadius: 12,
           ),
@@ -631,18 +632,7 @@ class _BonusCardState extends State<BonusCard>
       ),
       child: Stack(
         children: [
-          Positioned(
-            right: -88,
-            top: -118,
-            child: Container(
-              width: 270,
-              height: 270,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(width: 35, color: const Color(0x33ff7011)),
-              ),
-            ),
-          ),
+          const Positioned.fill(child: CustomPaint(painter: _CardWaves())),
           Padding(
             padding: const EdgeInsets.all(16),
             child: IndexedStack(
@@ -662,7 +652,7 @@ class _BonusCardState extends State<BonusCard>
                               Text(
                                 'UNAGI',
                                 style: TextStyle(
-                                  color: white,
+                                  color: ink,
                                   fontSize: 21,
                                   letterSpacing: 2,
                                   fontWeight: FontWeight.w900,
@@ -670,10 +660,7 @@ class _BonusCardState extends State<BonusCard>
                               ),
                               Text(
                                 'Бонусная карта',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12,
-                                ),
+                                style: TextStyle(color: ink, fontSize: 12),
                               ),
                             ],
                           ),
@@ -686,7 +673,7 @@ class _BonusCardState extends State<BonusCard>
                                 const Text(
                                   'Баланс недоступен',
                                   textAlign: TextAlign.right,
-                                  style: TextStyle(color: white, fontSize: 13),
+                                  style: TextStyle(color: ink, fontSize: 13),
                                 ),
                               for (final w in wallets) ...[
                                 FittedBox(
@@ -698,7 +685,7 @@ class _BonusCardState extends State<BonusCard>
                                         display(w['balance']),
                                         textAlign: TextAlign.end,
                                         style: const TextStyle(
-                                          color: Color(0xffffad6c),
+                                          color: ink,
                                           fontWeight: FontWeight.w700,
                                           fontSize: 21,
                                           height: 1.05,
@@ -707,7 +694,7 @@ class _BonusCardState extends State<BonusCard>
                                       const SizedBox(width: 5),
                                       const Icon(
                                         Icons.stars_rounded,
-                                        color: Color(0xffffad6c),
+                                        color: ink,
                                         size: 23,
                                       ),
                                     ],
@@ -717,7 +704,7 @@ class _BonusCardState extends State<BonusCard>
                                   'Бонусы',
                                   textAlign: TextAlign.end,
                                   style: const TextStyle(
-                                    color: white,
+                                    color: ink,
                                     fontSize: 11,
                                   ),
                                 ),
@@ -741,8 +728,8 @@ class _BonusCardState extends State<BonusCard>
                                     Text(
                                       '${display(rate)}%',
                                       style: const TextStyle(
-                                        color: white,
-                                        fontSize: 22,
+                                        color: ink,
+                                        fontSize: 26,
                                         height: 1.1,
                                         fontWeight: FontWeight.w700,
                                       ),
@@ -750,7 +737,7 @@ class _BonusCardState extends State<BonusCard>
                                     const Text(
                                       'от заказа бонусами',
                                       style: TextStyle(
-                                        color: Colors.white70,
+                                        color: ink,
                                         fontSize: 12,
                                       ),
                                     ),
@@ -761,7 +748,7 @@ class _BonusCardState extends State<BonusCard>
                         const SizedBox(width: 6),
                         DecoratedBox(
                           decoration: BoxDecoration(
-                            color: orange,
+                            color: ink,
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: const Padding(
@@ -791,6 +778,7 @@ class _BonusCardState extends State<BonusCard>
                   ),
                   padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
                   child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       BarcodeWidget(
                         barcode: Barcode.code128(),
@@ -818,4 +806,58 @@ class _BonusCardState extends State<BonusCard>
       ),
     );
   }
+}
+
+class _CardWaves extends CustomPainter {
+  const _CardWaves();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final sun = Offset(w * .61, h * .53);
+    final radius = math.min(w * .15, h * .27);
+    canvas.drawCircle(
+      sun,
+      radius,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xffffefac), Color(0x00ffca46)],
+        ).createShader(Rect.fromCircle(center: sun, radius: radius)),
+    );
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .85;
+    for (var i = 0; i < 19; i++) {
+      final a = i / 18;
+      line.color = Color.lerp(
+        const Color(0xbafff4ce),
+        const Color(0x00fff4ce),
+        a,
+      )!;
+      final path = Path()
+        ..moveTo(0, h * (.46 + .25 * a))
+        ..cubicTo(
+          w * .28,
+          h * (.75 + .17 * a),
+          w * .34,
+          h * (.28 + .5 * a),
+          w * .59,
+          h * (.51 + .19 * a),
+        )
+        ..cubicTo(
+          w * .8,
+          h * (.71 + .1 * a),
+          w * .85,
+          h * (.39 + .34 * a),
+          w,
+          h * (.36 + .19 * a),
+        );
+      canvas.drawPath(path, line);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CardWaves oldDelegate) => false;
 }
