@@ -146,7 +146,6 @@ test('logout revokes server session immediately',async()=>{
 test('business cannot use developer functions and technical settings stay intact',async()=>{
   for(const [method,url,body] of [
     ['GET','/api/platform/tenants'],['GET','/api/platform/audit'],['GET','/api/platform/mail'],
-    ['POST','/api/admin/unagi/integrations',{provider:'tbank',brandId:'unagi-1',terminalKey:'blocked',password:'blocked'}],
     ['POST','/api/admin/unagi/tariff',{}],['POST','/api/admin/unagi/invoices',{}],
     ['POST','/api/admin/unagi/invoices/unknown/paid',{}],
     ['POST','/api/admin/unagi/users',{name:'Forbidden owner',email:'forbidden@example.invalid',role:'owner',password}],
@@ -158,7 +157,22 @@ test('business cannot use developer functions and technical settings stay intact
   changed=await req(owner,'PUT','/api/admin/unagi/brand/unagi-1',{revision:publicBrand.revision,data:{...publicBrand.data,name:'Owner edited name'}});assert.equal(changed.statusCode,200,changed.body);
   assert.equal((await record(db,'unagi','brand','unagi-1')).data.menuId,'private-menu');
   assert.equal((await req(platform,'POST','/api/admin/unagi/integrations',{provider:'tbank',brandId:'unagi-1',terminalKey:'own-bank',password:'own-bank-password'})).statusCode,200);
-  const overview=(await req(owner,'GET','/api/admin/unagi/overview')).json();assert.ok(overview.integrations.every(i=>i.provider==='iiko'));assert.ok(!JSON.stringify(overview).includes('own-bank-password'));
+  const overview=(await req(owner,'GET','/api/admin/unagi/overview')).json();
+  const terminal=overview.integrations.find(i=>i.provider==='tbank'&&i.brandId==='unagi-1');
+  assert.ok(terminal.configured&&!terminal.verified);
+  assert.ok(!JSON.stringify(overview).includes('own-bank'));
+  const bank={provider:'tbank',brandId:'unagi-1',terminalKey:'fake-terminal',password:'fake-password',revision:terminal.revision};
+  for(const headers of [other,operator])assert.equal((await req(headers,'POST','/api/admin/unagi/integrations',bank)).statusCode,403);
+  const saved=await req(owner,'POST','/api/admin/unagi/integrations',bank);
+  assert.equal(saved.statusCode,200);
+  assert.equal((await req(owner,'POST','/api/admin/unagi/integrations',bank)).statusCode,409);
+  const encrypted=(await record(db,'unagi','integration','tbank_unagi-1')).data.secret;
+  assert.equal(unseal(encrypted,config.key).terminalKey,bank.terminalKey);
+  for(const secret of [bank.terminalKey,bank.password]){
+    assert(!encrypted.includes(secret));
+    assert(!saved.body.includes(secret));
+    assert(!(await req(owner,'GET','/api/admin/unagi/overview')).body.includes(secret));
+  }
   const log=await req(owner,'GET','/api/admin/unagi/audit');assert.equal(log.statusCode,200,log.body);assert.ok(log.json().every(a=>!a.action.startsWith('integration.')));assert.ok(log.json().some(a=>a.action==='brand.updated'));
   assert.equal((await req(operator,'GET','/api/admin/unagi/tariff')).statusCode,403);
   for(const [email,portal] of [['owner@unagi.local','platform'],['admin@platform.local','business']]){
@@ -166,7 +180,7 @@ test('business cannot use developer functions and technical settings stay intact
   }
 });
 
-test('owner configures iiko but cannot configure bank or cross tenant boundary',async()=>{
+test('owner configures iiko but cannot cross tenant boundary',async()=>{
   const payload={provider:'iiko',brandId:'unagi-1',apiLogin:'test-owner-iiko-secret'};
   assert.equal((await req(owner,'POST','/api/admin/unagi/integrations',payload)).statusCode,200);
   assert.equal((await req(other,'POST','/api/admin/unagi/integrations',payload)).statusCode,403);

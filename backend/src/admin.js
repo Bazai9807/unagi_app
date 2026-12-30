@@ -23,7 +23,7 @@ export function registerAdmin(app,db,config){
   app.get('/api/admin/:tenant/overview',async req=>{
     const tenant=await app.scope(req);const tenantData=await one(db,'SELECT * FROM tenants WHERE id=$1',[tenant]);
     const [brands,branches,methods,integrations]=await Promise.all([list(db,tenant,'brand'),list(db,tenant,'branch'),list(db,tenant,'paymentMethod'),list(db,tenant,'integration')]);
-    return {tenant:req.user.role==='platform'?tenantData:{id:tenantData.id,name:tenantData.name,accepting_orders:tenantData.accepting_orders},brands:brands.map(r=>visibleRecord(req,'brand',r)),branches:branches.map(r=>visibleRecord(req,'branch',r)),methods:methods.map(r=>visibleRecord(req,'paymentMethod',r)),integrations:integrations.filter(r=>req.user.role==='platform'||(req.user.role==='owner'&&r.data.provider==='iiko')).map(r=>({id:r.id,provider:r.data.provider,brandId:r.data.brandId,configured:true,verified:false})),
+    return {tenant:req.user.role==='platform'?tenantData:{id:tenantData.id,name:tenantData.name,accepting_orders:tenantData.accepting_orders},brands:brands.map(r=>visibleRecord(req,'brand',r)),branches:branches.map(r=>visibleRecord(req,'branch',r)),methods:methods.map(r=>visibleRecord(req,'paymentMethod',r)),integrations:integrations.filter(r=>req.user.role==='platform'||(req.user.role==='owner'&&['iiko','tbank'].includes(r.data.provider))).map(r=>({id:r.id,revision:r.revision,provider:r.data.provider,brandId:r.data.brandId,configured:true,verified:false})),
       capabilities:{orders:config.liveOrders&&tenant==='unagi'&&tenantData.accepting_orders?'live':'disabled',payments:'not_verified',loyalty:'not_connected',call:config.smsruKey?'configured_not_verified':'not_configured',email:config.sendEmail&&config.smtpHost?'configured':'preview'},
       release:'0.2.0-local',production:config.production};
   });
@@ -96,11 +96,11 @@ export function registerAdmin(app,db,config){
   app.post('/api/admin/:tenant/integrations',async req=>{
     const tenant=await app.scope(req,['owner']),b=z.discriminatedUnion('provider',[
       z.object({provider:z.literal('iiko'),brandId:resourceId,apiLogin:z.string().trim().min(1).max(1000),appId:z.string().trim().max(200).default(''),clientSecret:z.string().trim().max(1000).default('')}).strict(),
-      z.object({provider:z.literal('tbank'),brandId:resourceId,terminalKey:z.string().min(1).max(100),password:z.string().min(1).max(1000)}).strict(),
-    ]).parse(req.body);need(req.user.role==='platform'||b.provider==='iiko',403,'Банк подключает только оператор платформы');need(await record(db,tenant,'brand',b.brandId),404,'Бренд не найден');
+      z.object({provider:z.literal('tbank'),brandId:resourceId,terminalKey:z.string().trim().min(1).max(100),password:z.string().trim().min(1).max(1000),revision:z.number().int().nonnegative().optional()}).strict(),
+    ]).parse(req.body);need(await record(db,tenant,'brand',b.brandId),404,'Бренд не найден');
     if(b.provider==='iiko')need(!!b.appId===!!b.clientSecret,400,'Укажите appId и clientSecret вместе');
     const key=b.provider+'_'+b.brandId;const data={provider:b.provider,brandId:b.brandId,secret:seal(b,config.key)};
-    return db.transaction(async tx=>{const old=await record(tx,tenant,'integration',key);if(old){need(await update(tx,tenant,'integration',key,data,old.revision),409,'Настройки изменились');}else await insert(tx,tenant,'integration',key,data);await audit(tx,tenant,req.user.id,'integration.credentials',key);return {configured:true,verified:false};});
+    return db.transaction(async tx=>{const old=await record(tx,tenant,'integration',key);if(b.provider==='tbank'&&req.user.role==='owner')need((old?.revision||0)===(b.revision??0),409,'Настройки терминала изменились. Обновите страницу.');if(old){need(await update(tx,tenant,'integration',key,data,old.revision),409,'Настройки изменились');}else await insert(tx,tenant,'integration',key,data);await audit(tx,tenant,req.user.id,'integration.credentials',key);return {configured:true,verified:false};});
   });
   app.post('/api/admin/:tenant/integrations/:brand/check-iiko',async req=>{
     const tenant=await app.scope(req,['owner']),r=await record(db,tenant,'integration','iiko_'+req.params.brand);need(r,409,'Укажите API-ключ iiko');
