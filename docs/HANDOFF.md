@@ -1,5 +1,11 @@
 # Передача проекта между Windows и MacBook
 
+## Синхронизация Android и iOS · Flutter 213
+
+Оба компьютера работают через origin/main по правилам AGENTS.md. Перед началом проверить git status, получить изменения origin, обновить чистую main через git pull --ff-only origin main. После задачи проверять и публиковать изменения в main. macOS использует mobile/ios/Runner.xcworkspace. Для установки обновления перейти в mobile, выполнить flutter pub get, flutter devices и flutter run -d <ID iPhone>. Сохранить локальные настройки подписи и незакоммиченные правки.
+
+Версии 208–213 включают общую прокрутку, бонусную карту с поворотом и покачиванием, основную иконку ролла. Системное ограничение анимации останавливает покачивание. В Windows прошли flutter analyze и 20 Flutter-тестов, включая тест карты с TargetPlatform.iOS и TargetPlatform.android. Сборку и запуск на iPhone проверить на MacBook. Фоновые иконки и команда FCM для них реализованы только для Android.
+
 ## Flutter 213 · тихое обновление иконок Android
 
 В Android нужен локальный mobile/android/app/google-services.json с обоими пакетами. Сервер использует FCM_PROJECT_ID и GOOGLE_APPLICATION_CREDENTIALS, библиотеку google-auth-library и миграцию 009. В production библиотека установлена отдельно в .data/icons-deps с символьной ссылкой из node_modules. Ключ и настройки не коммитить.

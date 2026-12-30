@@ -158,5 +158,9 @@ void main() {
       expect(find.text('Штрихкод'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
+    variant: TargetPlatformVariant(<TargetPlatform>{
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
   );
 }
