@@ -5,7 +5,20 @@ import {seal,id} from '../src/security.js';
 import {normalizeMenu} from '../src/menu-publication.js';
 import {paymentMappingId} from '../src/payment-mappings.js';
 import {checkStopList} from '../src/checkout-check.js';
-import {place,prepare,openNow,schedule} from '../src/cash-pilot.js';
+import {appPayments,place,prepare,openNow,schedule} from '../src/cash-pilot.js';
+
+test('only app mappings for the branch are shown and online payments cannot become cash',async()=>{
+  const point={id:'point-1',data:{brandId:'unagi-1',organizationId:'org',acceptingOrders:true,modes:{pickup:true,delivery:true}}};
+  const methods=['cash','card','sbp','qr','manual'].map(type=>({id:'unagi-1-'+type,data:{type,name:type,enabled:type!=='qr',brandId:'unagi-1'}}));
+  const mappings=methods.map(({id,data})=>({id:paymentMappingId(point.id,id),data:{enabled:true,app:data.type!=='manual',pickup:true,delivery:data.type!=='sbp',organizationId:'org',iikoPaymentTypeId:'internal',iikoKind:data.type==='cash'?'Cash':'Card'}}));
+  const options=appPayments(point,methods,mappings,true);
+  assert.deepEqual(options.map(x=>x.type),['cash','card','sbp']);
+  assert.deepEqual(options.filter(x=>x.available).map(x=>x.type),['cash']);
+  assert.deepEqual(options[2].modes,['pickup']);
+  assert(!JSON.stringify(options).includes('internal'));
+  assert(!appPayments(point,methods,mappings,false).some(x=>x.available));
+  assert.deepEqual(appPayments({...point,id:'point-2'},methods,mappings,true),[]);
+});
 
 test('preorders use Moscow time, branch rules, lead time and ten-minute slots',()=>{
   const p={timezone:'Europe/Moscow',opening:'10:00',closing:'23:00',modes:{scheduled:true}};
@@ -59,6 +72,7 @@ test('cash pickup: validate before send, no duplicate after concurrent submit, t
   allow=true;
   await assert.rejects(submit({...x,totalMinor:1}),/Сумма/);
   await assert.rejects(submit({...x,phone:'another'}));
+  await assert.rejects(submit({...x,methodId:'unagi-1-card'}));
   assert.equal((await prepare(db,config,'test','site',x)).body.order.completeBefore,undefined);
   const at=Math.ceil(Date.now()/600000)*600000+3600000;
   const planned=await prepare(db,config,'test','site',{...x,scheduledAt:new Date(at).toISOString()});

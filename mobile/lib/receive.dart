@@ -101,6 +101,7 @@ class _ReceiveState extends State<Receive> {
         payload = {
           if (planned != null) 'scheduledAt': planned!.toIso8601String(),
           'mode': pickup == true ? 'pickup' : 'delivery',
+          'methodId': methodId,
           'branchId': target,
           'revision': widget.cart.menu.revision,
           'items': jsonDecode(snapshot),
@@ -120,7 +121,7 @@ class _ReceiveState extends State<Receive> {
           }
           return confirmAction(
             context,
-            '$summary\nНаличными · ${price(payload['totalMinor'])}\nОтправить реальный заказ в ресторан?',
+            '$summary\n$payment · ${price(payload['totalMinor'])}\nОтправить реальный заказ в ресторан?',
             'Отправить заказ',
           );
         });
@@ -235,7 +236,10 @@ class _ReceiveState extends State<Receive> {
       .toList();
   String section = '', time = '', payment = '', location = '';
   DateTime? planned;
+  String? methodId;
   void resetTime() {
+    payment = '';
+    methodId = null;
     if (planned != null) {
       planned = null;
       time = '';
@@ -288,7 +292,7 @@ class _ReceiveState extends State<Receive> {
   }
 
   final anchors = <String, GlobalKey>{};
-  static const asap = 'Как можно скорее', cash = 'Наличными при получении';
+  static const asap = 'Как можно скорее';
   void show(String name) {
     FocusScope.of(context).unfocus();
     setState(() {
@@ -589,29 +593,73 @@ class _ReceiveState extends State<Receive> {
     ),
   );
 
-  Widget choices(
-    List<String> labels,
-    String selected,
-    String supported,
-    ValueChanged<String> choose,
-  ) => Column(
-    children: [
-      for (final label in labels)
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(label),
-          enabled: label == supported,
-          subtitle: label == supported ? null : const Text('Пока недоступно'),
-          trailing: Icon(
-            label == selected ? Icons.check_circle : Icons.circle_outlined,
-          ),
-          onTap: () => setState(() {
-            choose(label);
-            section = '';
-          }),
+  Widget paymentOptions(Json? quote) {
+    final target = pickup == true ? branch : quote?['delivery']?['branchId'];
+    if (target == null) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Text(
+          pickup == true
+              ? 'Сначала выберите точку'
+              : 'Сначала выберите адрес доставки',
         ),
-    ],
-  );
+      );
+    }
+    final mode = pickup == true ? 'pickup' : 'delivery';
+    return FutureBuilder<Json>(
+      future: config,
+      builder: (_, snapshot) {
+        if (snapshot.hasError) {
+          return const Text(
+            'Не удалось загрузить способы оплаты. Откройте корзину заново.',
+          );
+        }
+        if (!snapshot.hasData) return const LinearProgressIndicator();
+        final points = (snapshot.requireData['branches'] as List).where(
+          (p) => p['id'] == target,
+        );
+        final options = points.isEmpty
+            ? const []
+            : (points.first['appPayments'] as List? ?? const [])
+                  .where((o) => o['modes'].contains(mode))
+                  .toList();
+        if (options.isEmpty) {
+          return const Padding(
+            padding: EdgeInsets.only(bottom: 16),
+            child: Text('Для этой точки нет способов оплаты в приложении'),
+          );
+        }
+        return Column(
+          children: [
+            for (final option in options)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(option['name']),
+                subtitle: option['reason'] == null
+                    ? null
+                    : Text(option['reason']),
+                enabled: option['available'] == true,
+                trailing: Icon(
+                  option['available'] != true
+                      ? Icons.lock_outline
+                      : methodId == option['id']
+                      ? Icons.check_circle
+                      : Icons.circle_outlined,
+                ),
+                onTap: option['available'] != true
+                    ? null
+                    : () => setState(() {
+                        methodId = option['id'];
+                        payment = option['name'];
+                        section = '';
+                        notice = '';
+                      }),
+              ),
+          ],
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) => PopScope(
@@ -950,21 +998,7 @@ class _ReceiveState extends State<Receive> {
                               ],
                             ),
                           ),
-                          block(
-                            'Оплата',
-                            payment,
-                            choices(
-                              [
-                                'Картой онлайн',
-                                'СБП',
-                                cash,
-                                if (pickup == false) 'QR-код курьеру',
-                              ],
-                              payment,
-                              cash,
-                              (v) => payment = v,
-                            ),
-                          ),
+                          block('Оплата', payment, paymentOptions(data)),
 
                           panel(
                             TextFormField(

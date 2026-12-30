@@ -69,6 +69,27 @@ void main() {
                   'id': 'a',
                   'opening': '00:00',
                   'closing': '00:00',
+                  'appPayments': [
+                    {
+                      'id': 'unagi-1-cash',
+                      'name': 'Наличные',
+                      'modes': ['pickup'],
+                      'available': true,
+                    },
+                    {
+                      'id': 'unagi-1-sbp',
+                      'name': 'СБП',
+                      'modes': ['pickup'],
+                      'available': false,
+                      'reason': 'Онлайн-оплата пока не подключена',
+                    },
+                    {
+                      'id': 'unagi-1-card',
+                      'name': 'Картой онлайн',
+                      'modes': ['delivery'],
+                      'available': false,
+                    },
+                  ],
                   'modes': {'pickup': true, 'scheduled': true},
                 },
               ],
@@ -114,7 +135,12 @@ void main() {
       await tap(find.text('Когда получить'));
       await tap(find.text('Как можно скорее'));
       await tap(find.text('Выберите способ оплаты'));
-      await tap(find.text('Наличными при получении'));
+      expect(find.text('Картой онлайн'), findsNothing);
+      expect(
+        t.widget<ListTile>(find.widgetWithText(ListTile, 'СБП')).enabled,
+        isFalse,
+      );
+      await tap(find.text('Наличные'));
       await tap(find.text('Проверить заказ'));
       expect(find.text('Проверить наличие и сумму'), findsOneWidget);
       expect(find.text('597 ₽'), findsOneWidget);

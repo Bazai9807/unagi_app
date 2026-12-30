@@ -16,9 +16,26 @@ const input=z.object({
   items:catalogItems,mode:z.enum(['pickup','delivery']),totalMinor:z.number().int().positive().max(100000000),
   addressId:z.string().regex(/^[a-f0-9]{16}$/).optional(),flat:z.string().trim().max(20).optional(),
   cutlery:z.number().int().min(0).max(10),comment:z.string().trim().max(250).optional(),
+  methodId:z.literal(method).optional(),
   scheduledAt:z.string().datetime({offset:true}).optional(),key:z.string().uuid()
 }).strict();
 const eligible=(config,customer,branch)=>branch==='point-1'&&!!customer&&config.liveOrders===true;
+export function appPayments(branch,methods,mappings,live){
+  const result=[];
+  for(const {id,data:m} of methods){
+    if(!m.enabled||m.brandId!==branch.data.brandId)continue;
+    const map=mappings.find(r=>r.id===paymentMappingId(branch.id,id))?.data;
+    if(!map?.enabled||!map.app||!map.iikoPaymentTypeId||map.organizationId!==branch.data.organizationId)continue;
+    const modes=['pickup','delivery'].filter(mode=>map[mode]&&branch.data.modes?.[mode]);
+    if(!modes.length)continue;
+    const ready=!!(live&&branch.id==='point-1'&&branch.data.acceptingOrders);
+    const cash=id===method&&m.type==='cash'&&map.iikoKind==='Cash';
+    const reason=!ready?'Заказы через приложение на этой точке недоступны':cash?null:
+      ['card','sbp'].includes(m.type)?'Онлайн-оплата пока не подключена':'Этот способ пока недоступен';
+    result.push({id,name:m.name,type:m.type,modes,available:!reason,reason});
+  }
+  return result.sort((a,b)=>Number(b.available)-Number(a.available)||a.name.localeCompare(b.name,'ru'));
+}
 const result=row=>({id:row.id,status:row.status,totalMinor:row.total,number:row.data.number});
 export const states={Unconfirmed:'unconfirmed',WaitCooking:'accepted',ReadyForCooking:'accepted',
   CookingStarted:'preparing',CookingCompleted:'ready',Waiting:'ready',OnWay:'delivering',
