@@ -489,15 +489,22 @@ class _AccountState extends State<Account> {
   }
 }
 
-class BonusCard extends StatelessWidget {
+class BonusCard extends StatefulWidget {
   const BonusCard(this.data, {super.key});
   final Json data;
+  @override
+  State<BonusCard> createState() => _BonusCardState();
+}
+
+class _BonusCardState extends State<BonusCard> {
+  bool showBarcode = false;
   String display(num n) => n
       .toStringAsFixed(2)
       .replaceFirst(RegExp(r'\.?0+$'), '')
       .replaceAll('.', ',');
   @override
   Widget build(BuildContext context) {
+    final data = widget.data;
     final wallets = List<Json>.from(data['wallets'] ?? [])
         .where(
           (w) =>
@@ -506,8 +513,37 @@ class BonusCard extends StatelessWidget {
         )
         .take(1)
         .toList();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+      child: Semantics(
+        button: true,
+        hint: showBarcode ? 'Вернуть карту' : 'Показать штрихкод',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => showBarcode = !showBarcode),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0.0, end: showBarcode ? 1.0 : 0.0),
+            duration: const Duration(milliseconds: 480),
+            curve: Curves.easeInOutCubic,
+            builder: (_, progress, _) {
+              final back = progress >= .5;
+              return Transform(
+                alignment: Alignment.center,
+                transform: Matrix4.identity()
+                  ..setEntry(3, 2, .001)
+                  ..rotateY(math.pi * (back ? progress - 1 : progress)),
+                child: _card(data, wallets, back),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _card(Json data, List<Json> wallets, bool back) {
+    final rate = data['earnPercent'] ?? 3; // UNAGI Sellkit
     return Container(
-      margin: const EdgeInsets.fromLTRB(4, 10, 4, 0),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
@@ -540,71 +576,144 @@ class BonusCard extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.all(16),
-            child: Column(
+            child: IndexedStack(
+              index: back ? 1 : 0,
+              alignment: Alignment.center,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'UNAGI',
-                            style: TextStyle(
-                              color: white,
-                              fontSize: 21,
-                              letterSpacing: 2,
-                              fontWeight: FontWeight.w900,
-                            ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'UNAGI',
+                                style: TextStyle(
+                                  color: white,
+                                  fontSize: 21,
+                                  letterSpacing: 2,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                              Text(
+                                'Бонусная карта',
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
                           ),
-                          Text(
-                            'Бонусная карта',
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 12,
-                            ),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              if (wallets.isEmpty)
+                                const Text(
+                                  'Баланс недоступен',
+                                  textAlign: TextAlign.right,
+                                  style: TextStyle(color: white, fontSize: 13),
+                                ),
+                              for (final w in wallets) ...[
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        display(w['balance']),
+                                        textAlign: TextAlign.end,
+                                        style: const TextStyle(
+                                          color: Color(0xffffad6c),
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 21,
+                                          height: 1.05,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      const Icon(
+                                        Icons.stars_rounded,
+                                        color: Color(0xffffad6c),
+                                        size: 23,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  'Бонусы',
+                                  textAlign: TextAlign.end,
+                                  style: const TextStyle(
+                                    color: white,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                              ],
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          if (wallets.isEmpty)
-                            const Text(
-                              'Баланс недоступен',
-                              textAlign: TextAlign.right,
-                              style: TextStyle(color: white, fontSize: 13),
+                    const SizedBox(height: 54),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: rate is num && rate >= 0 && rate <= 100
+                              ? Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '${display(rate)}%',
+                                      style: const TextStyle(
+                                        color: white,
+                                        fontSize: 22,
+                                        height: 1.1,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const Text(
+                                      'от заказа бонусами',
+                                      style: TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                        const SizedBox(width: 6),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: orange,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
                             ),
-                          for (final w in wallets) ...[
-                            Text(
-                              '${display(w['balance'])} Б',
-                              textAlign: TextAlign.end,
-                              style: const TextStyle(
-                                color: Color(0xffffad6c),
-                                fontWeight: FontWeight.w700,
-                                fontSize: 21,
-                                height: 1.05,
-                              ),
-                            ),
-                            Text(
-                              'Бонусы',
-                              textAlign: TextAlign.end,
-                              style: const TextStyle(
+                            child: Text(
+                              'Штрихкод',
+                              style: TextStyle(
                                 color: white,
-                                fontSize: 11,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                            const SizedBox(height: 4),
-                          ],
-                        ],
-                      ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
                 Container(
                   width: double.infinity,
                   decoration: BoxDecoration(
@@ -617,7 +726,7 @@ class BonusCard extends StatelessWidget {
                       BarcodeWidget(
                         barcode: Barcode.code128(),
                         data: data['number'].toString(),
-                        height: 51,
+                        height: 76,
                         drawText: false,
                         errorBuilder: (_, e) => const SizedBox.shrink(),
                       ),

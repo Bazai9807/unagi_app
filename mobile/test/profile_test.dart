@@ -124,9 +124,20 @@ void main() {
           ),
         ),
       );
-      expect(find.text('0 Б'), findsOneWidget);
-      expect(find.text('120.5 Б'), findsNothing);
-      expect(find.text('120,5 Б'), findsNothing);
+      expect(find.text('0'), findsOneWidget);
+      expect(find.text('3%'), findsOneWidget);
+      expect(find.byIcon(Icons.stars_rounded), findsOneWidget);
+      expect(find.text('120,5'), findsNothing);
+      expect(find.text('123456789'), findsNothing);
+      final size = t.getSize(find.byType(BonusCard));
+      await t.tap(find.text('Штрихкод'));
+      await t.pumpAndSettle();
+      expect(find.text('123456789'), findsOneWidget);
+      expect(find.text('Штрихкод'), findsNothing);
+      expect(t.getSize(find.byType(BonusCard)), size);
+      await t.tap(find.byType(BonusCard));
+      await t.pumpAndSettle();
+      expect(find.text('Штрихкод'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );
