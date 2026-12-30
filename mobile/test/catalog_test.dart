@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoDatePicker;
 import 'package:unagi_pilot/catalog.dart';
 import 'package:unagi_pilot/main.dart';
 import 'package:material_ui/material_ui.dart';
@@ -63,7 +64,9 @@ void main() {
                   'name': 'Точка',
                   'address': 'Лесная, 1',
                   'id': 'a',
-                  'modes': {'pickup': true},
+                  'opening': '00:00',
+                  'closing': '00:00',
+                  'modes': {'pickup': true, 'scheduled': true},
                 },
               ],
             },
@@ -93,6 +96,19 @@ void main() {
       await tap(find.text('Самовывоз'));
       await tap(find.text('Точка'));
       await tap(find.text('Выберите время'));
+      await tap(find.text('Ко времени'));
+      final picker = t.widget<CupertinoDatePicker>(
+        find.byType(CupertinoDatePicker),
+      );
+      expect(picker.minuteInterval, 10);
+      expect(picker.use24hFormat, isTrue);
+      picker.onDateTimeChanged(
+        picker.initialDateTime.add(const Duration(minutes: 10)),
+      );
+      await t.pumpAndSettle();
+      await tap(find.textContaining('Выбрать ·'));
+      expect(find.text('Выберите способ оплаты'), findsOneWidget);
+      await tap(find.text('Когда получить'));
       await tap(find.text('Как можно скорее'));
       await tap(find.text('Выберите способ оплаты'));
       await tap(find.text('Наличными при получении'));

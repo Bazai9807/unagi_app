@@ -97,7 +97,9 @@ class _ReceiveState extends State<Receive> {
         summary = pickup == true
             ? 'Самовывоз · ${place['address']}'
             : '${street![0]}, ${house![0]} ${flat.isEmpty ? '' : 'кв. $flat'}';
+        if (planned != null) summary += '\nК $time (МСК)';
         payload = {
+          if (planned != null) 'scheduledAt': planned!.toIso8601String(),
           'mode': pickup == true ? 'pickup' : 'delivery',
           'branchId': target,
           'revision': widget.cart.menu.revision,
@@ -175,6 +177,59 @@ class _ReceiveState extends State<Receive> {
       )
       .toList();
   String section = '', time = '', payment = '', location = '';
+  DateTime? planned;
+  void resetTime() {
+    if (planned != null) {
+      planned = null;
+      time = '';
+    }
+  }
+
+  Future<void> chooseTime(Json? deliveryQuote) async {
+    final target = pickup == true
+        ? branch
+        : deliveryQuote?['delivery']?['branchId'];
+    if (target == null) {
+      show(pickup == true ? 'Точка самовывоза' : 'Адрес');
+      return;
+    }
+    try {
+      final cfg = await config;
+      if (!mounted || section != 'Когда получить') return;
+      final point = (cfg['branches'] as List).firstWhere(
+        (b) => b['id'] == target,
+      );
+      if (point['modes']?['scheduled'] != true) {
+        throw Problem('Эта точка не принимает предзаказы.');
+      }
+      final minutes = pickup == true
+          ? point['pickupMinutes'] ?? 30
+          : deliveryQuote!['delivery']['minutes'];
+      final choice = await showModalBottomSheet<DateTime>(
+        context: context,
+        useSafeArea: true,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => _OrderTime(
+          minutes: minutes,
+          opening: point['opening'],
+          closing: point['closing'],
+          initial: planned,
+        ),
+      );
+      if (mounted && choice != null) {
+        setState(() {
+          planned = choice;
+          time = _slotLabel(choice);
+          section = '';
+          notice = '';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => notice = message(e));
+    }
+  }
+
   final anchors = <String, GlobalKey>{};
   static const asap = 'Как можно скорее', cash = 'Наличными при получении';
   void show(String name) {
@@ -367,64 +422,69 @@ class _ReceiveState extends State<Receive> {
       mainAxisSize: MainAxisSize.min,
       children: [
         stepper(item.count, 30, (delta) => change(dish, delta)),
-        SizedBox(
-          width: 80,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerRight,
-            child: Text(
-              price(amount),
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        Flexible(
+          child: SizedBox(
+            width: 92,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(
+                price(amount),
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
           ),
         ),
       ],
     );
-    final narrow =
-        MediaQuery.sizeOf(context).width < 430 ||
-        MediaQuery.textScalerOf(context).scale(14) > 16;
+    final compact =
+        MediaQuery.sizeOf(context).width < 360 ||
+        MediaQuery.textScalerOf(context).scale(14) > 18;
     return panel(
-      Row(
+      inset: const EdgeInsets.all(10),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Expanded(
-            child: InkWell(
-              onTap: () => edit(dish),
-              child: Row(
-                children: [
-                  ClipRRect(
-                    borderRadius: appCorners,
-                    child: SizedBox.square(
-                      dimension: 56,
-                      child: photo(dish.photo, width: 200),
-                    ),
+          InkWell(
+            onTap: () => edit(dish),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: appCorners,
+                  child: SizedBox.square(
+                    dimension: compact ? 84 : 96,
+                    child: photo(dish.photo, width: 320),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        dish.name,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      if (info.isNotEmpty)
                         Text(
-                          dish.name,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
+                          info,
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
-                        if (info.isNotEmpty)
-                          Text(
-                            info,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        if (narrow)
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: controls,
-                          ),
-                      ],
-                    ),
+                      if (!compact)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: controls,
+                        ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
-          if (!narrow) controls,
+          if (compact) controls,
         ],
       ),
     );
@@ -648,6 +708,7 @@ class _ReceiveState extends State<Receive> {
                                 onSelectionChanged: (v) => setState(() {
                                   if (v.isEmpty) return;
                                   pickup = v.first;
+                                  resetTime();
                                   section = pickup!
                                       ? 'Точка самовывоза'
                                       : 'Адрес';
@@ -696,6 +757,7 @@ class _ReceiveState extends State<Receive> {
                                           onTap: () {
                                             setState(() {
                                               branch = b['id'];
+                                              resetTime();
                                               location = b['address'];
                                               section = '';
                                             });
@@ -740,6 +802,7 @@ class _ReceiveState extends State<Receive> {
                                           snapshot.requireData['streets'],
                                           (s) => setState(() {
                                             street = s;
+                                            resetTime();
                                             house = null;
                                             flat = '';
                                             section = 'Адрес';
@@ -754,6 +817,7 @@ class _ReceiveState extends State<Receive> {
                                             street![1],
                                             (h) => setState(() {
                                               house = h;
+                                              resetTime();
                                               flat = '';
                                               section = 'Адрес';
                                               quote();
@@ -811,11 +875,37 @@ class _ReceiveState extends State<Receive> {
                           block(
                             'Когда получить',
                             time,
-                            choices(
-                              [asap, 'Через час', 'Через два часа'],
-                              time,
-                              asap,
-                              (v) => time = v,
+                            Column(
+                              children: [
+                                ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: const Icon(Icons.bolt_outlined),
+                                  title: const Text(asap),
+                                  trailing: Icon(
+                                    time == asap
+                                        ? Icons.check_circle
+                                        : Icons.circle_outlined,
+                                  ),
+                                  onTap: () => setState(() {
+                                    planned = null;
+                                    time = asap;
+                                    section = '';
+                                    notice = '';
+                                  }),
+                                ),
+                                ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: const Icon(Icons.schedule),
+                                  title: const Text('Ко времени'),
+                                  subtitle: Text(
+                                    planned == null
+                                        ? 'Выбрать дату и время'
+                                        : time,
+                                  ),
+                                  trailing: const Icon(Icons.chevron_right),
+                                  onTap: () => chooseTime(data),
+                                ),
+                              ],
                             ),
                           ),
                           block(
@@ -839,10 +929,17 @@ class _ReceiveState extends State<Receive> {
                               key: const ValueKey('comment'),
                               initialValue: comment,
                               maxLength: 250,
-                              maxLines: 2,
+                              minLines: 3,
+                              maxLines: 5,
+                              textAlignVertical: TextAlignVertical.top,
+                              textAlign: TextAlign.start,
                               decoration: const InputDecoration(
                                 border: InputBorder.none,
-                                labelText: 'Комментарий к заказу',
+                                contentPadding: EdgeInsets.only(
+                                  top: 10,
+                                  bottom: 4,
+                                ),
+                                hintText: 'Комментарий к заказу',
                               ),
                               onChanged: (v) => comment = v,
                             ),
@@ -940,6 +1037,155 @@ class _ReceiveState extends State<Receive> {
       ),
     ),
   );
+}
+
+const _moscow = Duration(hours: 3);
+String _two(int n) => n.toString().padLeft(2, '0');
+String _clock(DateTime t) => '${_two(t.hour)}:${_two(t.minute)}';
+String _slotLabel(DateTime instant) {
+  final t = instant.toUtc().add(_moscow);
+  return '${_two(t.day)}.${_two(t.month)} · ${_clock(t)}';
+}
+
+class _OrderTime extends StatefulWidget {
+  const _OrderTime({
+    required this.minutes,
+    required this.opening,
+    required this.closing,
+    this.initial,
+  });
+  final int minutes;
+  final String opening, closing;
+  final DateTime? initial;
+  @override
+  State<_OrderTime> createState() => _OrderTimeState();
+}
+
+class _OrderTimeState extends State<_OrderTime> {
+  // Keep Moscow calendar fields independent of the handset's time zone.
+  DateTime get now => DateTime.now().toUtc().add(_moscow);
+  DateTime get earliest => now.add(Duration(minutes: widget.minutes));
+  bool open(DateTime t) {
+    final a = widget.opening, b = widget.closing, h = _clock(t);
+    return a.compareTo(b) < 0
+        ? h.compareTo(a) >= 0 && h.compareTo(b) < 0
+        : h.compareTo(a) >= 0 || h.compareTo(b) < 0;
+  }
+
+  DateTime firstSlot() {
+    final min = earliest;
+    var t = DateTime.utc(
+      min.year,
+      min.month,
+      min.day,
+      min.hour,
+      (min.minute ~/ 10 + 1) * 10,
+    );
+    for (int i = 0; i < 144 && !open(t); i++) {
+      t = t.add(const Duration(minutes: 10));
+    }
+    return t;
+  }
+
+  late final first = firstSlot();
+  late DateTime value = widget.initial?.add(_moscow) ?? first;
+  late final initial = value;
+
+  Future<void> calendar() async {
+    final today = now;
+    final date = await showDatePicker(
+      context: context,
+      firstDate: DateTime(today.year, today.month, today.day),
+      lastDate: DateTime(today.year + 1, today.month, today.day),
+      initialDate: value.isBefore(today) ? today : value,
+      helpText: 'Дата получения',
+    );
+    if (mounted && date != null) {
+      setState(
+        () => value = DateTime.utc(
+          date.year,
+          date.month,
+          date.day,
+          value.hour,
+          value.minute,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final error = value.isBefore(earliest)
+        ? 'Ближайшее время — ${_slotLabel(firstSlot().subtract(_moscow))}'
+        : !open(value)
+        ? 'Выберите время работы точки'
+        : null;
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Когда получить заказ',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.calendar_today_outlined),
+              title: Text(
+                MaterialLocalizations.of(context).formatFullDate(value),
+              ),
+              trailing: const Icon(Icons.expand_more),
+              onTap: calendar,
+            ),
+            SizedBox(
+              height: 190,
+              child: CupertinoDatePicker(
+                mode: CupertinoDatePickerMode.time,
+                use24hFormat: true,
+                minuteInterval: 10,
+                initialDateTime: initial,
+                onDateTimeChanged: (t) => setState(
+                  () => value = DateTime.utc(
+                    value.year,
+                    value.month,
+                    value.day,
+                    t.hour,
+                    t.minute,
+                  ),
+                ),
+              ),
+            ),
+            Text(
+              'Время московское · ${widget.opening}–${widget.closing}',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 10),
+            if (error != null)
+              Text(
+                error,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            FilledButton(
+              onPressed: error != null
+                  ? null
+                  : () {
+                      if (value.isBefore(earliest)) {
+                        setState(() {});
+                        return;
+                      }
+                      Navigator.pop(context, value.subtract(_moscow));
+                    },
+              child: Text('Выбрать · ${_clock(value)}'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class Suggestions extends StatefulWidget {

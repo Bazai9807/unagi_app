@@ -36,7 +36,7 @@ export function registerOrders(app,db,config){
     const brands=await list(db,tenant.id,'brand'),branches=await list(db,tenant.id,'branch'),themes=await list(db,tenant.id,'theme');
     const live=!!(config.liveOrders&&tenant.id==='unagi'&&tenant.accepting_orders);
     return {business:tenant,mode:live?'live':'sandbox',liveOrdersAvailable:live,liveCashBranch:live?'point-1':null,brands:brands.filter(b=>b.data.active).map(b=>({id:b.id,name:b.data.name,description:b.data.description,theme:themes.find(t=>t.id===b.id)?.data.published||null})),
-      branches:branches.filter(b=>b.data.active).map(b=>({id:b.id,brandId:b.data.brandId,name:b.data.name,address:b.data.address,pickupMinutes:b.data.pickupMinutes||30,modes:b.data.modes,acceptingOrders:b.data.acceptingOrders}))};
+      branches:branches.filter(b=>b.data.active).map(b=>({id:b.id,brandId:b.data.brandId,name:b.data.name,address:b.data.address,opening:b.data.opening,closing:b.data.closing,pickupMinutes:b.data.pickupMinutes||30,modes:b.data.modes,acceptingOrders:b.data.acceptingOrders}))};
   });
   app.get('/api/public/:tenant/menu/:branch',async req=>{need(!config.production,410,'Используйте опубликованное меню iiko');
     const b=await record(db,req.params.tenant,'branch',req.params.branch);need(b&&b.data.active,404,'Точка не найдена');

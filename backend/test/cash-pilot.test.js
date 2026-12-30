@@ -5,7 +5,17 @@ import {seal,id} from '../src/security.js';
 import {normalizeMenu} from '../src/menu-publication.js';
 import {paymentMappingId} from '../src/payment-mappings.js';
 import {checkStopList} from '../src/checkout-check.js';
-import {place,prepare,openNow} from '../src/cash-pilot.js';
+import {place,prepare,openNow,schedule} from '../src/cash-pilot.js';
+
+test('preorders use Moscow time, branch rules, lead time and ten-minute slots',()=>{
+  const p={timezone:'Europe/Moscow',opening:'10:00',closing:'23:00',modes:{scheduled:true}};
+  const now=Date.parse('2026-01-01T10:00:00+03:00');
+  const check=time=>schedule(p,'2026-01-01T'+time+':00+03:00',30,now);
+  assert.equal(check('10:30').completeBefore,'2026-01-01 10:30:00.000');
+  for(const time of ['09:00','10:20','11:05','23:00'])assert.throws(()=>check(time));
+  p.modes.scheduled=false;
+  assert.throws(()=>check('13:00'));
+});
 
 test('overnight hours and shared modifier stock',()=>{
   const point={timezone:'UTC',opening:'21:00',closing:'02:00'};
@@ -24,7 +34,7 @@ test('cash pickup: validate before send, no duplicate after concurrent submit, t
   await db.query("INSERT INTO customers(id,tenant_id,phone_hash,phone_encrypted,profile_encrypted) VALUES ('test','unagi','hash',$1,$2)",[seal('+79000000011',config.key),seal({firstName:'Иван',lastName:'Тестов'},config.key)]);
   const add=(kind,key,data)=>insert(db,'unagi',kind,key,data);
   await add('brand',brandId,{active:true,menuId:'external',organizationId:'org'});
-  await add('branch',branchId,{active:true,organizationId:'org',terminalGroupId:'tg',acceptingOrders:true,brandId,modes:{pickup:true},opening:'00:00',closing:'00:00',timezone:'UTC'});
+  await add('branch',branchId,{active:true,organizationId:'org',terminalGroupId:'tg',acceptingOrders:true,brandId,modes:{pickup:true,scheduled:true},opening:'00:00',closing:'00:00',timezone:'Europe/Moscow'});
   await add('integration','iiko_'+brandId,{secret:seal({apiLogin:'test'},config.key)});
   await add('publishedMenu',brandId,menu);
   await add('paymentMethod',method,{type:'cash',brandId,enabled:true});
@@ -49,7 +59,12 @@ test('cash pickup: validate before send, no duplicate after concurrent submit, t
   allow=true;
   await assert.rejects(submit({...x,totalMinor:1}),/Сумма/);
   await assert.rejects(submit({...x,phone:'another'}));
-  await prepare(db,config,'test','site',x);
+  assert.equal((await prepare(db,config,'test','site',x)).body.order.completeBefore,undefined);
+  const at=Math.ceil(Date.now()/600000)*600000+3600000;
+  const planned=await prepare(db,config,'test','site',{...x,scheduledAt:new Date(at).toISOString()});
+  assert.equal(planned.data.promisedAt,at);
+  assert.equal(planned.data.preorder,true);
+  assert.equal(Date.parse(planned.body.order.completeBefore.replace(' ','T')+'+03:00'),at);
   assert.equal(calls.length,0);
   const [a,b]=await Promise.all([submit(),submit()]);
   assert.equal(a.id,b.id);assert.equal(a.status,'sending');

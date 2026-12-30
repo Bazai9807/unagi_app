@@ -16,7 +16,7 @@ const input=z.object({
   items:catalogItems,mode:z.enum(['pickup','delivery']),totalMinor:z.number().int().positive().max(100000000),
   addressId:z.string().regex(/^[a-f0-9]{16}$/).optional(),flat:z.string().trim().max(20).optional(),
   cutlery:z.number().int().min(0).max(10),comment:z.string().trim().max(250).optional(),
-  key:z.string().uuid()
+  scheduledAt:z.string().datetime({offset:true}).optional(),key:z.string().uuid()
 }).strict();
 const eligible=(config,customer,branch)=>branch==='point-1'&&!!customer&&config.liveOrders===true;
 const result=row=>({id:row.id,status:row.status,totalMinor:row.total,number:row.data.number});
@@ -28,6 +28,17 @@ export function openNow(point,now=new Date()){
   const time=new Intl.DateTimeFormat('en-GB',{timeZone:point.timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);
   const {opening:a,closing:b}=point;
   return !!a&&!!b&&(a<b?time>=a&&time<b:time>=a||time<b);
+}
+
+export function schedule(point,scheduledAt,minutes,now=Date.now()){
+  if(!scheduledAt)return null;
+  need(point.modes.scheduled,409,'Предзаказ для этой точки отключён');
+  const at=Date.parse(scheduledAt);
+  need(Number.isFinite(at)&&at%600000===0,400,'Выберите время с шагом 10 минут');
+  need(at>=now+minutes*60000&&at>now,409,'Выберите более позднее время. Нужно минимум '+minutes+' мин.');
+  need(openNow(point,new Date(at)),409,'Выберите время в пределах работы точки '+point.opening+'–'+point.closing);
+  // All supported branches use Europe/Moscow. iiko expects local wall time.
+  return {at,completeBefore:new Date(at+10800000).toISOString().slice(0,23).replace('T',' ')};
 }
 
 export async function prepare(db,config,customer,channel,raw){
@@ -76,6 +87,8 @@ export async function prepare(db,config,customer,channel,raw){
     customer:{type:'one-time',name:profile.firstName+' '+profile.lastName},
     comment:['Приборы: '+x.cutlery,x.comment].filter(Boolean).join('. '),items,
     payments:[{paymentTypeKind:'Cash',paymentTypeId:map.iikoPaymentTypeId,sum:total/100,isProcessedExternally:false}]};
+  const planned=schedule(p,x.scheduledAt,minutes);
+  if(planned)order.completeBefore=planned.completeBefore;
   if(discountsInfo)order.discountsInfo=discountsInfo;
   if(deliveryPoint)order.deliveryPoint=deliveryPoint;
   if(p.priceCategoryId||brand.data.priceCategoryId)order.priceCategoryId=p.priceCategoryId||brand.data.priceCategoryId;
@@ -83,7 +96,8 @@ export async function prepare(db,config,customer,channel,raw){
     comment:x.comment||'',cutlery:x.cutlery},config.key);
   const data={guestDetails,estimatedAt:minutes?Date.now()+minutes*60000:null,brandName:brand.data.name,branchName:p.name,organizationId,terminalGroupId,fulfillment:x.mode,
     methodName:'Наличные',deliveryFeeMinor:fee,deliveryDiscountMinor:discountMinor,lines:estimate.lines.map(l=>({...l,productId:l.id,sum:l.totalMinor}))};
-  return {total,data,credentials,body:{organizationId,terminalGroupId,createOrderSettings:{checkStopList:true},order}};
+  if(planned)Object.assign(data,{preorder:true,promisedAt:planned.at,estimatedAt:planned.at,scheduledAt:x.scheduledAt});
+  return {total,data,minutes,credentials,body:{organizationId,terminalGroupId,createOrderSettings:{checkStopList:true},order}};
 }
 
 export async function reconcile(db,config,row){
@@ -123,7 +137,7 @@ export async function place(db,config,customer,channel,raw){
   };
   const existing=await lookup();
   if(existing)return replay(existing);
-  const {total,data,credentials,body}=await prepare(db,config,customer,channel,x);
+  const {total,data,credentials,body,minutes}=await prepare(db,config,customer,channel,x);
   // Commit before network I/O. After an ambiguous response only read by the original UUID.
   const row=await db.transaction(async tx=>{
     await one(tx,'SELECT id FROM customers WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[tenant,customer]);
@@ -134,6 +148,7 @@ export async function place(db,config,customer,channel,raw){
     need(current?.accepting_orders&&now?.data.active&&now.data.acceptingOrders&&now.data.modes[x.mode]&&
       now.data.organizationId===data.organizationId&&now.data.terminalGroupId===data.terminalGroupId&&openNow(now.data),
       409,'Точка приостановила приём заказов.');
+    schedule(now.data,x.scheduledAt,x.mode==='pickup'?now.data.pickupMinutes||30:minutes);
     const saved=await one(tx,`INSERT INTO orders(id,tenant_id,brand_id,branch_id,customer_id,idempotency_key,request_hash,status,payment_status,mode,data,total)
       VALUES($1,$2,$3,$4,$5,$6,$7,'sending','unpaid','live',$8::jsonb,$9) RETURNING *`,
       [body.order.id,tenant,brandId,x.branchId,customer,key,digest,JSON.stringify(data),total]);
