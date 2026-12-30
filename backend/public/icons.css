@@ -1,0 +1,11 @@
+.icon-settings form{display:block}
+.icon-settings h3{margin:24px 0 6px}
+.icon-settings p{max-width:70ch;line-height:1.55;color:#685d55;margin:10px 0 18px}
+.icon-gallery,.icon-rule{display:flex;align-items:end;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+.icon-gallery{text-align:center;font-size:13px}
+.icon-sample{width:84px;height:84px;border-radius:24px;display:grid;place-items:center;margin-bottom:6px;border:1px solid #eee}
+.icon-sample img{width:78%;border-radius:8px;background:white}
+.sample-sun{background:#ff811e}.sample-night{background:#24212c}.sample-rose{background:#ffbfd1}
+.icon-rule label{min-width:130px;display:grid;gap:6px}
+.icon-settings #draft{margin-top:16px}
+.icon-settings #draft img{border-radius:20px;vertical-align:middle}

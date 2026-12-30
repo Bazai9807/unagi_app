@@ -135,6 +135,7 @@ class _AccountState extends State<Account> {
     challenge = null;
     await vault.write(key: 'session', value: result['token']);
     bearer = result['token'];
+    unawaited(tracker.syncIcon());
     unawaited(tracker.firstPermission(login: true));
     unawaited(tracker.refresh());
     await load();
@@ -385,6 +386,7 @@ class _AccountState extends State<Account> {
   }
 
   Future<void> preferences(BuildContext context) async {
+    bool? iconConsent;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -423,6 +425,31 @@ class _AccountState extends State<Account> {
                 'В режиме «Авто» светлая тема включается на восходе, тёмная — на закате во Владикавказе.',
               ),
             ),
+            if (guest != null && tracker.android)
+              FutureBuilder<bool?>(
+                future: Tracker.service.invokeMethod<bool>('iconsAllowed'),
+                builder: (_, snapshot) => StatefulBuilder(
+                  builder: (context, update) => SwitchListTile(
+                    title: const Text('Автоматическая смена иконки'),
+                    subtitle: const Text(
+                      'UNAGI может менять значок на главном экране после перерыва или по группе заказов. Выключите, чтобы вернуть обычный значок.',
+                    ),
+                    value: iconConsent ?? snapshot.data ?? false,
+                    onChanged: !snapshot.hasData
+                        ? null
+                        : (enabled) async {
+                            await Tracker.service.invokeMethod<void>(
+                              'iconConsent',
+                              enabled,
+                            );
+                            if (context.mounted) {
+                              update(() => iconConsent = enabled);
+                            }
+                            if (enabled) unawaited(tracker.syncIcon());
+                          },
+                  ),
+                ),
+              ),
             if (guest != null)
               SwitchListTile(
                 title: const Text('Уведомления о заказах'),

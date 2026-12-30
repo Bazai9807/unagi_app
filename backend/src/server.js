@@ -13,6 +13,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { configuration,root } from './config.js';
 import { database,one } from './db.js';
+import {registerIcons} from './app-icons.js';
 import { registerAuth } from './auth.js';
 import { registerInvitations } from './invitations.js';
 import { registerMenuPublication } from './menu-publication.js';
@@ -45,7 +46,7 @@ export async function createApp(config,db){
     if(status>=500)process.stderr.write(JSON.stringify({time:new Date().toISOString(),event:'request_failed',requestId:req.id,route:req.routeOptions.url,code:error.code||'internal'})+'\n');
     reply.code(status).send({error:error.code||'internal',message:status===500?'Внутренняя ошибка. Код: '+req.id:error.message,requestId:req.id});
   });
-  registerAuth(app,db,config);registerPush(app,db,config);registerAccountDeletion(app,db,config);registerMessengerAuth(app,db,config);registerInvitations(app,db,config);registerAdmin(app,db,config);registerMenuPublication(app,db,config);registerCatalogCart(app,db,config);registerZones(app,db,config);registerCheckoutCheck(app,db,config);registerPaymentMappings(app,db,config);registerMenuVideos(app,db,config);registerOrders(app,db,config);registerOrderImport(app,db,config);registerReports(app,db);registerBilling(app,db);
+  registerAuth(app,db,config);registerIcons(app,db,config);registerPush(app,db,config);registerAccountDeletion(app,db,config);registerMessengerAuth(app,db,config);registerInvitations(app,db,config);registerAdmin(app,db,config);registerMenuPublication(app,db,config);registerCatalogCart(app,db,config);registerZones(app,db,config);registerCheckoutCheck(app,db,config);registerPaymentMappings(app,db,config);registerMenuVideos(app,db,config);registerOrders(app,db,config);registerOrderImport(app,db,config);registerReports(app,db);registerBilling(app,db);
   app.get('/health',async()=>{await one(db,'SELECT 1 AS healthy');return {status:'ok'};});
   await app.register(staticFiles,{root:path.join(root,'public'),prefix:'/assets/',index:false,dotfiles:'deny'});
   await mkdir(videoDirectory,{recursive:true});

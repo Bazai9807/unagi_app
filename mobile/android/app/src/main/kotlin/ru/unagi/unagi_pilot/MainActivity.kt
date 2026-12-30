@@ -7,6 +7,15 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    override fun onResume() {
+        super.onResume()
+        LauncherIcons.visit(this)
+    }
+
+    override fun onPause() {
+        LauncherIcons.visit(this)
+        super.onPause()
+    }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) return
@@ -30,6 +39,9 @@ class MainActivity : FlutterActivity() {
             val service = Intent(this, OrderTracker::class.java)
             val legacy = getSharedPreferences("ru.unagi.mobile.MainActivity", MODE_PRIVATE)
             when (call.method) {
+                "iconsAllowed" -> result.success(LauncherIcons.allowed(this))
+                "iconConsent" -> result.success(LauncherIcons.consent(this,call.arguments == true).let { null })
+                "iconPolicy" -> result.success(LauncherIcons.configure(this,call.arguments as? String).let { null })
                 "legacy" -> result.success(legacy.getString("customerToken", null))
                 "forgetLegacy" -> result.success(legacy.edit().remove("customerToken").commit())
                 "stop" -> { stopService(service); result.success(null) }

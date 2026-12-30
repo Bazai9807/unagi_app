@@ -10,6 +10,23 @@ class Tracker extends ValueNotifier<List<Json>> {
   static const service = MethodChannel('unagi/orders');
   bool get android => defaultTargetPlatform == TargetPlatform.android;
   bool polling = false, allowed = false;
+  Future<void> syncIcon() async {
+    if (!android) return;
+    final session = bearer;
+    try {
+      if (session == null) {
+        await service.invokeMethod<void>('iconPolicy');
+      } else if (await service.invokeMethod<bool>('iconsAllowed') == true) {
+        final policy = await api('auth/icons', {});
+        if (session == bearer) {
+          await service.invokeMethod<void>('iconPolicy', jsonEncode(policy));
+        }
+      }
+    } catch (_) {
+      // Offline devices keep the last valid schedule.
+    }
+  }
+
   Future<void> init() async {
     try {
       bearer = await vault.read(key: 'session');
@@ -24,6 +41,7 @@ class Tracker extends ValueNotifier<List<Json>> {
         }
       }
     } catch (_) {}
+    unawaited(syncIcon());
     try {
       await plugin.initialize(
         settings: const InitializationSettings(
@@ -113,6 +131,7 @@ class Tracker extends ValueNotifier<List<Json>> {
 
   Future<void> clear() async {
     bearer = null;
+    unawaited(syncIcon());
     value = [];
     await vault.delete(key: 'session');
 

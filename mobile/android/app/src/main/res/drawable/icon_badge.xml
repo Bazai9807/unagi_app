@@ -1,0 +1,12 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <inset android:insetLeft="18%" android:insetRight="18%" android:insetTop="33%" android:insetBottom="33%">
+            <shape android:shape="rectangle"><solid android:color="@android:color/white"/><corners android:radius="10dp"/></shape>
+        </inset>
+    </item>
+    <item>
+        <inset android:insetLeft="22%" android:insetRight="22%" android:insetTop="38%" android:insetBottom="38%">
+            <bitmap android:src="@drawable/unagi_logo" android:gravity="fill" android:filter="true"/>
+        </inset>
+    </item>
+</layer-list>
