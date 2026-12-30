@@ -7,6 +7,55 @@ import 'catalog_test.dart' show sample, dish;
 
 void main() {
   testWidgets(
+    'Folded menu shows only the active order and calls only its assigned courier',
+    (t) async {
+      t.view.physicalSize = const Size(360, 780);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+      final menu = sample();
+      menu.covers.add({'video': '', 'title': 'UNAGI'});
+      final order = <String, dynamic>{
+        'number': 42,
+        'mode': 'delivery',
+        'status': 'ready',
+        'phone': '+79000000001',
+        'courierPhone': '+79000000002',
+      };
+      tracker.value = [order];
+      addTearDown(() => tracker.value = []);
+      await t.pumpWidget(
+        MaterialApp(home: Store(cart: Basket(menu), active: false)),
+      );
+      await t.pumpAndSettle();
+      expect(
+        t.getTopLeft(find.byType(TextField)).dy,
+        greaterThanOrEqualTo(780),
+      );
+      expect(find.byType(TrackingBar).hitTestable(), findsOneWidget);
+      expect(find.byIcon(Icons.phone_outlined), findsNothing);
+      tracker.value = [
+        {...order, 'status': 'delivering', 'courierPhone': ''},
+      ];
+      await t.pumpAndSettle();
+      expect(find.byIcon(Icons.phone_outlined), findsNothing);
+      tracker.value = [
+        {...order, 'status': 'delivering'},
+      ];
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Позвонить курьеру'), findsOneWidget);
+      await t.drag(find.byType(TrackingBar), const Offset(0, -200));
+      await t.pumpAndSettle();
+      expect(find.byType(TextField).hitTestable(), findsOneWidget);
+      tracker.value = [
+        {...order, 'status': 'delivering', 'stale': true},
+      ];
+      await t.pumpAndSettle();
+      expect(find.byIcon(Icons.phone_outlined), findsNothing);
+    },
+  );
+  testWidgets(
     'Active order and basket share one panel above search, completed cart stays empty',
     (t) async {
       await t.binding.setSurfaceSize(const Size(360, 780));

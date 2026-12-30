@@ -2,7 +2,7 @@ import {rows,one,record} from './db.js';
 import {phone,keyedHash,unseal,seal} from './security.js';
 import {iikoOrderReader} from './providers.js';
 import {states} from './cash-pilot.js';
-import {destination} from './order-details.js';
+import {destination,courierContact} from './order-details.js';
 import {fulfillmentTime,changed} from './tracking.js';
 
 const day=ms=>new Date(ms+10800000).toISOString().slice(0,10);
@@ -18,6 +18,7 @@ export function importedOrder(info,branch,brand,key,start){
   return {id:info.id,created:new Date(created).toISOString(),status:states[o.status],total,
     paymentStatus:minor(o.processedPaymentsSum)>=total&&total>0?'paid':'unpaid',
     data:{source:'iiko-import',phoneHash,organizationId:info.organizationId,terminalGroupId:o.terminalGroupId,
+      courierContact:courierContact(o,mode,key),
       cancellationReason:o.status==='Cancelled'?(o.cancelInfo?.cause?.name||null):null,
       brandName:brand.data.name,branchName:branch.data.name,number:o.number,fulfillment:mode,methodName:methods.join(', ')||'Не указан',
       lines,delivery:0,refunded:0,confirmed:!!o.whenConfirmed||!!o.whenPrinted,promisedAt,

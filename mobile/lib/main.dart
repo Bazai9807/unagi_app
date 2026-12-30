@@ -1024,7 +1024,7 @@ class _StoreState extends State<Store> {
         ),
         Positioned(
           bottom: hasOrder
-              ? 40 + orderHeight
+              ? 40
               : cart.lines.isEmpty
               ? 40
               : 102,
@@ -1057,8 +1057,9 @@ class _StoreState extends State<Store> {
         safe = MediaQuery.viewPaddingOf(context);
     rowHeight = (size.width - 10) / 2 + 114;
     final closed = !expanded && menu.covers.isNotEmpty;
+    final foldedHeight = hasOrder ? orderHeight + 8 : 146.0;
     final edge = closed
-        ? math.max(0.0, size.height - safe.bottom - 146 - orderHeight)
+        ? math.max(0.0, size.height - safe.bottom - foldedHeight)
         : safe.top;
     return Scaffold(
       resizeToAvoidBottomInset: false,
@@ -1100,7 +1101,7 @@ class _StoreState extends State<Store> {
                   top: 0,
                   left: 0,
                   right: 0,
-                  height: size.height - safe.bottom - 120,
+                  height: size.height - safe.bottom - foldedHeight + 26,
                   child: hero(safe.top),
                 ),
               AnimatedPositioned(
@@ -1146,6 +1147,12 @@ class _StoreState extends State<Store> {
                                     onBasket: basket,
                                   ),
                                 ),
+                              ),
+                            if (hasOrder)
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 290),
+                                curve: Curves.easeOutCubic,
+                                height: closed ? safe.bottom + 8 : 0,
                               ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),

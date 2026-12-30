@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fulfillmentTime,summary,registerTracking,syncTracking} from '../src/tracking.js';
 import {seal} from '../src/security.js';
+import {refreshDetails} from '../src/order-details.js';
 import Fastify from 'fastify';
 const now=Date.parse('2026-12-22T13:40:00Z');
 const row={id:'123456789',phone:'+78672289717',tenant_id:'tenant',customer_id:'customer',brand_id:'brand',status:'preparing',data:{organizationId:'org',fulfillment:'delivery',estimatedAt:now-1,checkedAt:now}};
@@ -27,10 +28,32 @@ test('customer tracking scoped to session, admin only sees fresh delays',async t
   }};
   registerTracking(app,db,{},null);
   const a=(await app.inject('/api/public/tenant/orders/active')).json();
-  assert.equal(a.orders[0].phone,row.phone);
+  assert.equal(a.orders[0].phone,'');
+  assert.equal(a.orders[0].courierPhone,'');
   assert.equal((await app.inject('/api/admin/tenant/delays')).json().length,1);
   fresh=false;
   assert.equal((await app.inject('/api/admin/tenant/delays')).json().length,0);
+});
+test('only the current OnWay courier is callable, never the branch or prior courier',async t=>{
+  const key='aa'.repeat(32),app=Fastify();
+  t.after(()=>app.close());
+  app.decorate('customer',async req=>{req.customer={tenant_id:'tenant',customer_id:'customer'};});
+  const current={...row,status:'delivering',data:{...row.data,checkedAt:Date.now()}};
+  registerTracking(app,{query:async()=>({rows:[current]})},{key},null);
+  const read=async()=> (await app.inject('/api/public/tenant/orders/active')).json().orders[0].courierPhone;
+  function assign(id,phone){
+    Object.assign(current.data,refreshDetails(current.data,{status:'OnWay',courierInfo:{courier:{id,phone}}},key));
+  }
+  assign('one','8 (900) 000-00-01');
+  assert.equal(await read(),'+79000000001');
+  assert(!JSON.stringify(current.data).includes('79000000001'));
+  assign('two','+79000000002');
+  assert.equal(await read(),'+79000000002');
+  current.status='ready';assert.equal(await read(),'');
+  current.status='delivering';current.data.fulfillment='pickup';assert.equal(await read(),'');
+  current.data.fulfillment='delivery';current.data.checkedAt=0;assert.equal(await read(),'');
+  current.data.checkedAt=Date.now();assign('three',null);assert.equal(await read(),'');
+  assign(null,'+79000000003');assert.equal(await read(),'');
 });
 test('one iiko request per organization and no cross-organization updates',async t=>{
   const key='aa'.repeat(32),calls=[];

@@ -243,6 +243,7 @@ class _TrackingBarState extends State<TrackingBar> {
       if (rows.isEmpty) return const SizedBox.shrink();
       final o = rows.first;
       final step = stage(o['status']);
+      final courier = o['courierPhone'] as String?;
       return AnimatedSlide(
         offset: Offset(x, 0),
         duration: const Duration(milliseconds: 220),
@@ -303,12 +304,17 @@ class _TrackingBarState extends State<TrackingBar> {
                           ],
                         ),
                       ),
-                      if ((o['phone'] ?? '').isNotEmpty)
+                      if (o['mode'] == 'delivery' &&
+                          o['status'] == 'delivering' &&
+                          o['stale'] != true &&
+                          courier != null &&
+                          RegExp(r'^\+7\d{10}$').hasMatch(courier))
                         IconButton(
+                          tooltip: 'Позвонить курьеру',
                           icon: const Icon(Icons.phone_outlined),
                           onPressed: () => external(
                             context,
-                            Uri(scheme: 'tel', path: o['phone']),
+                            Uri(scheme: 'tel', path: courier),
                           ),
                         ),
                       if (widget.hasItems)

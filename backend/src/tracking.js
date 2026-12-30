@@ -28,7 +28,10 @@ async function snapshot(db,c,key){
     (${active} OR o.updated_at>now()-interval '6 hours') ORDER BY (${active}) DESC,o.created_at DESC LIMIT 10`,[c.tenant_id,c.customer_id]);
   const orders=found.map(r=>{
     const item=summary(r);
-    return item.active?{...item,address:orderDetails(r.data,key).address,total:r.total,method:r.data.methodName}:item;
+    if(!item.active)return {...item,phone:''};
+    const courierPhone=item.mode==='delivery'&&item.status==='delivering'&&!item.stale&&r.data.courierContact
+      ?unseal(r.data.courierContact,key).number:'';
+    return {...item,phone:'',courierPhone,address:orderDetails(r.data,key).address,total:r.total,method:r.data.methodName};
   });
   return {orders,version:found.map(r=>r.id+':'+r.revision).join(',')};
 }

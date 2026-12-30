@@ -1,4 +1,20 @@
-import {seal,unseal} from './security.js';
+import {seal,unseal,phone} from './security.js';
+
+export function courierContact(order,mode,key,previous){
+  const courier=order.courierInfo?.courier;
+  if(mode!=='delivery'||order.status!=='OnWay'||!courier?.id||!courier.phone||order.cancelInfo)return null;
+  const raw=String(courier.phone).trim();
+  if(!/^[+\d ().-]+$/.test(raw))return null;
+  const digits=raw.replace(/\D/g,'');
+  let number;
+  try{number=phone(digits.length===10?'7'+digits:digits);}catch{return null;}
+  if(number==='+70000000000')return null;
+  if(previous){
+    const old=unseal(previous,key);
+    if(old.id===courier.id&&old.number===number)return previous;
+  }
+  return seal({id:courier.id,number},key);
+}
 
 export function destination(address){
   if(!address)return '';
@@ -21,6 +37,9 @@ export function refreshDetails(data,order,key){
   const next={...prior};
   if(address)next.address=address;
   if(Number.isInteger(cutlery))next.cutlery=cutlery;
-  if(JSON.stringify(prior)===JSON.stringify(next))return {};
-  return {guestDetails:seal(next,key)};
+  const patch={};
+  const contact=courierContact(order,data.fulfillment,key,data.courierContact);
+  if(contact!==(data.courierContact??null))patch.courierContact=contact;
+  if(JSON.stringify(prior)!==JSON.stringify(next))patch.guestDetails=seal(next,key);
+  return patch;
 }
