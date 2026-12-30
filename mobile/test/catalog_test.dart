@@ -34,6 +34,12 @@ class LocalBasket extends Basket {
   LocalBasket() : super(sample());
   @override
   Future<int> quote() async => total;
+  @override
+  Future<Json> delivery(String address) async => {
+    'delivery': {'branchName': 'Точка', 'minutes': 30},
+    'totalMinor': total + 5000,
+    'deliveryFeeMinor': 5000,
+  };
 }
 
 void main() {
@@ -74,7 +80,13 @@ void main() {
 
       await tap(find.byIcon(Icons.add).first);
       expect(cart.total, 39800);
-      await tap(find.text('Соусы и дополнения'));
+      expect(find.text('Соус сырный'), findsOneWidget);
+      expect(
+        t
+            .widget<ListView>(find.byKey(const PageStorageKey('cart-extras')))
+            .scrollDirection,
+        Axis.horizontal,
+      );
       await tap(find.byIcon(Icons.add).at(1));
       expect(cart.total, 59700);
       expect(saves, 2);
@@ -235,13 +247,29 @@ void main() {
           };
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: Receive(Basket(sample()), load: load)),
+        home: Scaffold(body: Receive(LocalBasket(), load: load)),
       ),
     );
     await tester.tap(find.text('Доставка'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'Лес');
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Город, Лесная'));
+    await tester.tap(find.text('Город, Лесная'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(1), '5');
+    await tester.pumpAndSettle();
+    final suggestion = find.widgetWithText(ListTile, '5');
+    await tester.ensureVisible(suggestion);
+    await tester.tap(suggestion);
+    await tester.pumpAndSettle();
+    expect(find.text('Квартира / офис'), findsOneWidget);
+    expect(find.text('Доставка 50 ₽'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'Лес');
+    await tester.pumpAndSettle();
+    expect(find.text('Дом'), findsNothing);
+    expect(find.text('Доставка 50 ₽'), findsNothing);
+    await tester.ensureVisible(find.text('Самовывоз'));
     await tester.tap(find.text('Самовывоз'));
     await tester.pumpAndSettle();
     expect(find.text('Точка'), findsOneWidget);

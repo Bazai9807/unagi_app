@@ -245,35 +245,135 @@ class _ReceiveState extends State<Receive> {
     ],
   );
 
-  Widget row(Dish dish) {
-    final item = cart.lines[dish.id];
+  Widget panel(
+    Widget child, {
+    Key? key,
+    EdgeInsets inset = const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+  }) => Padding(
+    key: key,
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Material(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      borderRadius: appCorners,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(padding: inset, child: child),
+    ),
+  );
+
+  Widget extraStrip() {
+    final scale = MediaQuery.textScalerOf(context).scale(14);
+    return Column(
+      key: const ValueKey('extras-section'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 10, 0, 12),
+          child: Text(
+            'Соусы и дополнения',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          ),
+        ),
+        SizedBox(
+          height: 164 + scale * 2.6,
+          child: ListView.separated(
+            key: const PageStorageKey('cart-extras'),
+            scrollDirection: Axis.horizontal,
+            itemCount: extras.length,
+            separatorBuilder: (_, index) => const SizedBox(width: 8),
+            itemBuilder: (_, index) {
+              final d = extras[index];
+              final line = cart.lines[d.id];
+              final cost = d.cost(line?.options ?? d.defaults(), preview: true);
+              return SizedBox(
+                width: 148,
+                child: panel(
+                  inset: EdgeInsets.zero,
+                  InkWell(
+                    onTap: () => edit(d),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: photo(d.photo, width: 320)),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+                          child: SizedBox(
+                            height: scale * 2.6,
+                            child: Text(
+                              d.name,
+                              style: const TextStyle(fontSize: 14, height: 1.2),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          height: 46,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              if (line == null) ...[
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      cost == null ? '—' : price(cost),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  onPressed: () =>
+                                      d.groups.isNotEmpty || d.cost({}) == null
+                                      ? edit(d)
+                                      : change(d, 1),
+                                  icon: const Icon(Icons.add, color: orange),
+                                ),
+                              ] else
+                                stepper(
+                                  line.count,
+                                  30,
+                                  (delta) => change(d, delta),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget row(Line item) {
+    final dish = item.dish;
     final info = [
       if (dish.data['weight'] != null) '${dish.data['weight'].round()} г',
-      if (item != null)
-        for (final e in item.options.entries)
-          if (e.value > 0)
-            "${dish.groups[e.key.$1]['items'][e.key.$2]['name']} × ${e.value}",
+
+      for (final e in item.options.entries)
+        if (e.value > 0)
+          "${dish.groups[e.key.$1]['items'][e.key.$2]['name']} × ${e.value}",
     ].join(' · ');
-    final amount = item?.total ?? dish.cost(dish.defaults(), preview: true);
+    final amount = item.total;
     final controls = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (item != null)
-          stepper(item.count, 30, (delta) => change(dish, delta))
-        else
-          IconButton(
-            onPressed: () => dish.groups.isNotEmpty || dish.cost({}) == null
-                ? edit(dish)
-                : change(dish, 1),
-            icon: const Icon(Icons.add),
-          ),
+        stepper(item.count, 30, (delta) => change(dish, delta)),
         SizedBox(
           width: 80,
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerRight,
             child: Text(
-              amount == null ? '—' : price(amount),
+              price(amount),
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
           ),
@@ -281,102 +381,95 @@ class _ReceiveState extends State<Receive> {
       ],
     );
     final narrow =
-        MediaQuery.sizeOf(context).width < 390 ||
+        MediaQuery.sizeOf(context).width < 430 ||
         MediaQuery.textScalerOf(context).scale(14) > 16;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: InkWell(
-                  onTap: () => edit(dish),
-                  child: Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius: appCorners,
-                        child: SizedBox.square(
-                          dimension: 56,
-                          child: photo(dish.photo, width: 200),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              dish.name,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            if (info.isNotEmpty)
-                              Text(
-                                info,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            if (narrow)
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: controls,
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
+    return panel(
+      Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              onTap: () => edit(dish),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: appCorners,
+                    child: SizedBox.square(
+                      dimension: 56,
+                      child: photo(dish.photo, width: 200),
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          dish.name,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        if (info.isNotEmpty)
+                          Text(
+                            info,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        if (narrow)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: controls,
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              if (!narrow) controls,
-            ],
+            ),
           ),
-        ),
-        const Divider(height: 1),
-      ],
+          if (!narrow) controls,
+        ],
+      ),
     );
   }
 
-  Widget block(String label, String value, Widget content) => Column(
-    key: anchors.putIfAbsent(label, () => GlobalKey()),
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      InkWell(
-        onTap: () => show(section == label ? '' : label),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 17),
-          child: Row(
-            children: [
-              Flexible(
-                flex: 3,
-                child: Text(
-                  label,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 18,
-                  ),
-                ),
-              ),
-              if (value.isEmpty)
-                const Spacer()
-              else
-                Expanded(
-                  flex: 2,
+  Widget block(String label, String value, Widget content) => panel(
+    Column(
+      key: anchors.putIfAbsent(label, () => GlobalKey()),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          onTap: () => show(section == label ? '' : label),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Row(
+              children: [
+                Flexible(
+                  flex: 3,
                   child: Text(
-                    value,
-                    textAlign: TextAlign.end,
-                    style: Theme.of(context).textTheme.bodySmall,
+                    label,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 18,
+                    ),
                   ),
                 ),
-              Icon(section == label ? Icons.expand_less : Icons.expand_more),
-            ],
+                if (value.isEmpty)
+                  const Spacer()
+                else
+                  Expanded(
+                    flex: 2,
+                    child: Text(
+                      value,
+                      textAlign: TextAlign.end,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                Icon(section == label ? Icons.expand_less : Icons.expand_more),
+              ],
+            ),
           ),
         ),
-      ),
-      if (section == label) content,
-      const Divider(height: 1),
-    ],
+        if (section == label) content,
+      ],
+    ),
   );
 
   Widget choices(
@@ -479,7 +572,7 @@ class _ReceiveState extends State<Receive> {
               body: SafeArea(
                 bottom: false,
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -506,76 +599,69 @@ class _ReceiveState extends State<Receive> {
                       ),
                       const SizedBox(height: 12),
                       if (!pending) ...[
-                        for (final line in cart.lines.values) row(line.dish),
-                        if (extras.isNotEmpty)
-                          block(
-                            'Соусы и дополнения',
-                            '',
-                            Column(
-                              children: [
-                                if (section == 'Соусы и дополнения')
-                                  for (final dish in extras) row(dish),
-                              ],
+                        for (final line in cart.lines.values) row(line),
+                        if (extras.isNotEmpty) extraStrip(),
+                        panel(
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Приборы'),
+                            trailing: stepper(
+                              cutlery,
+                              10,
+                              (delta) => setState(() => cutlery += delta),
                             ),
-                          ),
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Приборы'),
-                          trailing: stepper(
-                            cutlery,
-                            10,
-                            (delta) => setState(() => cutlery += delta),
                           ),
                         ),
-                        const Divider(height: 1),
-                        Column(
-                          key: anchors.putIfAbsent(
-                            'Способ получения',
-                            () => GlobalKey(),
-                          ),
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 14),
-                              child: Text(
-                                'Способ получения',
-                                style: TextStyle(
-                                  fontSize: 21,
-                                  fontWeight: FontWeight.bold,
+                        panel(
+                          Column(
+                            key: anchors.putIfAbsent(
+                              'Способ получения',
+                              () => GlobalKey(),
+                            ),
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 14),
+                                child: Text(
+                                  'Способ получения',
+                                  style: TextStyle(
+                                    fontSize: 21,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
-                            ),
-                            SegmentedButton<bool>(
-                              segments: const [
-                                ButtonSegment(
-                                  value: false,
-                                  label: Text('Доставка'),
-                                  icon: Icon(Icons.delivery_dining),
-                                ),
-                                ButtonSegment(
-                                  value: true,
-                                  label: Text('Самовывоз'),
-                                  icon: Icon(Icons.storefront),
-                                ),
-                              ],
-                              selected: pickup == null ? {} : {pickup!},
-                              emptySelectionAllowed: true,
-                              onSelectionChanged: (v) => setState(() {
-                                if (v.isEmpty) return;
-                                pickup = v.first;
-                                section = pickup!
-                                    ? 'Точка самовывоза'
-                                    : 'Адрес';
-                                notice = '';
-                                if (!pickup!) {
-                                  addresses ??= widget.load(
-                                    'addresses/unagi-1',
-                                  );
-                                }
-                                quote();
-                              }),
-                            ),
-                          ],
+                              SegmentedButton<bool>(
+                                segments: const [
+                                  ButtonSegment(
+                                    value: false,
+                                    label: Text('Доставка'),
+                                    icon: Icon(Icons.delivery_dining),
+                                  ),
+                                  ButtonSegment(
+                                    value: true,
+                                    label: Text('Самовывоз'),
+                                    icon: Icon(Icons.storefront),
+                                  ),
+                                ],
+                                selected: pickup == null ? {} : {pickup!},
+                                emptySelectionAllowed: true,
+                                onSelectionChanged: (v) => setState(() {
+                                  if (v.isEmpty) return;
+                                  pickup = v.first;
+                                  section = pickup!
+                                      ? 'Точка самовывоза'
+                                      : 'Адрес';
+                                  notice = '';
+                                  if (!pickup!) {
+                                    addresses ??= widget.load(
+                                      'addresses/unagi-1',
+                                    );
+                                  }
+                                  quote();
+                                }),
+                              ),
+                            ],
+                          ),
                         ),
                         if (pickup == true)
                           block(
@@ -622,80 +708,93 @@ class _ReceiveState extends State<Receive> {
                             ),
                           )
                         else if (pickup == false) ...[
-                          block(
-                            place,
-                            address,
-                            Column(
-                              children: [
-                                FutureBuilder(
-                                  key: const ValueKey('addresses'),
-                                  future: addresses,
-                                  builder: (_, snapshot) {
-                                    if (snapshot.hasError) {
-                                      return TextButton(
-                                        onPressed: () => setState(
-                                          () => addresses = widget.load(
-                                            'addresses/unagi-1',
-                                          ),
+                          Column(
+                            key: anchors.putIfAbsent(place, () => GlobalKey()),
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+
+                            children: [
+                              FutureBuilder(
+                                key: const ValueKey('addresses'),
+                                future: addresses,
+                                builder: (_, snapshot) {
+                                  if (snapshot.hasError) {
+                                    return TextButton(
+                                      onPressed: () => setState(
+                                        () => addresses = widget.load(
+                                          'addresses/unagi-1',
                                         ),
-                                        child: const Text(
-                                          'Повторить загрузку улиц',
-                                        ),
-                                      );
-                                    }
-                                    if (!snapshot.hasData) {
-                                      return const LinearProgressIndicator();
-                                    }
-                                    return Column(
-                                      children: [
+                                      ),
+                                      child: const Text(
+                                        'Повторить загрузку улиц',
+                                      ),
+                                    );
+                                  }
+                                  if (!snapshot.hasData) {
+                                    return const LinearProgressIndicator();
+                                  }
+                                  return Column(
+                                    children: [
+                                      panel(
                                         autocomplete(
                                           'Город и улица',
                                           snapshot.requireData['streets'],
                                           (s) => setState(() {
                                             street = s;
                                             house = null;
+                                            flat = '';
+                                            section = 'Адрес';
                                             quote();
                                           }),
                                         ),
-                                        if (street != null)
+                                      ),
+                                      if (street != null)
+                                        panel(
                                           autocomplete(
                                             'Дом',
                                             street![1],
                                             (h) => setState(() {
                                               house = h;
+                                              flat = '';
+                                              section = 'Адрес';
                                               quote();
                                             }),
                                           ),
-                                      ],
-                                    );
-                                  },
-                                ),
+                                        ),
+                                    ],
+                                  );
+                                },
+                              ),
 
-                                if (house != null)
+                              if (house != null)
+                                panel(
                                   TextFormField(
                                     initialValue: flat,
                                     maxLength: 20,
                                     decoration: const InputDecoration(
+                                      border: InputBorder.none,
                                       labelText: 'Квартира / офис',
                                     ),
                                     onChanged: (v) => flat = v,
                                   ),
-                                const Text(
-                                  '© Участники OpenStreetMap · ODbL 1.0',
-                                  style: TextStyle(fontSize: 11),
                                 ),
-                              ],
-                            ),
+                              const Text(
+                                '© Участники OpenStreetMap · ODbL 1.0',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                            ],
                           ),
+                          const SizedBox(height: 10),
                           if (delivery != null)
                             if (data != null)
-                              ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: Text(
-                                  "${data['delivery']['branchName']} · ${data['delivery']['minutes']} мин",
-                                ),
-                                trailing: Text(
-                                  "Доставка ${price(data['deliveryFeeMinor'])}",
+                              panel(
+                                ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text(
+                                    "${data['delivery']['branchName']} · ${data['delivery']['minutes']} мин",
+                                  ),
+                                  trailing: Text(
+                                    "Доставка ${price(data['deliveryFeeMinor'])}",
+                                  ),
                                 ),
                               )
                             else if (result.hasError)
@@ -734,30 +833,35 @@ class _ReceiveState extends State<Receive> {
                               (v) => payment = v,
                             ),
                           ),
-                          const SizedBox(height: 16),
-                          TextFormField(
-                            key: const ValueKey('comment'),
-                            initialValue: comment,
-                            maxLength: 250,
-                            maxLines: 2,
-                            decoration: const InputDecoration(
-                              labelText: 'Комментарий к заказу',
+
+                          panel(
+                            TextFormField(
+                              key: const ValueKey('comment'),
+                              initialValue: comment,
+                              maxLength: 250,
+                              maxLines: 2,
+                              decoration: const InputDecoration(
+                                border: InputBorder.none,
+                                labelText: 'Комментарий к заказу',
+                              ),
+                              onChanged: (v) => comment = v,
                             ),
-                            onChanged: (v) => comment = v,
                           ),
                         ],
                         if (review)
-                          ListTile(
-                            key: anchors.putIfAbsent(
-                              'review',
-                              () => GlobalKey(),
-                            ),
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(
-                              pickup == true ? 'Самовывоз' : 'Доставка',
-                            ),
-                            subtitle: Text(
-                              "${pickup == true ? location : address}\n$time · $payment",
+                          panel(
+                            ListTile(
+                              key: anchors.putIfAbsent(
+                                'review',
+                                () => GlobalKey(),
+                              ),
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(
+                                pickup == true ? 'Самовывоз' : 'Доставка',
+                              ),
+                              subtitle: Text(
+                                "${pickup == true ? location : address}\n$time · $payment",
+                              ),
                             ),
                           ),
                       ],
@@ -857,8 +961,18 @@ class Suggestions extends StatefulWidget {
 class _SuggestionsState extends State<Suggestions> {
   late final controller = TextEditingController(text: widget.initial);
   bool typing = false;
+  final focus = FocusNode();
+  @override
+  void initState() {
+    super.initState();
+    focus.addListener(() {
+      if (!focus.hasFocus && typing) setState(() => typing = false);
+    });
+  }
+
   @override
   void dispose() {
+    focus.dispose();
     controller.dispose();
     super.dispose();
   }
@@ -867,22 +981,38 @@ class _SuggestionsState extends State<Suggestions> {
   @override
   Widget build(BuildContext context) {
     final query = normalize(controller.text);
-    final options = widget.choices
-        .where((row) => normalize(row[0]).contains(query))
-        .take(15)
-        .toList();
+    final open = typing && (query.isNotEmpty || widget.title == 'Дом');
+    final options = open
+        ? widget.choices
+              .where((row) => normalize(row[0]).contains(query))
+              .toList()
+        : const [];
+
     return Column(
       children: [
         TextField(
           controller: controller,
-          decoration: InputDecoration(labelText: widget.title),
+          focusNode: focus,
+          scrollPadding: const EdgeInsets.only(bottom: 200),
+          decoration: InputDecoration(
+            labelText: widget.title,
+            border: InputBorder.none,
+            prefixIcon: Icon(
+              widget.title == 'Дом' ? Icons.home_outlined : Icons.search,
+            ),
+          ),
           onTap: () => setState(() => typing = true),
           onChanged: (_) {
             setState(() => typing = true);
             widget.onChange(null);
           },
         ),
-        if (typing && (query.isNotEmpty || widget.title == 'Дом'))
+        if (open && options.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Text('Совпадений нет'),
+          ),
+        if (open && options.isNotEmpty)
           ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 168),
             child: ListView.builder(
