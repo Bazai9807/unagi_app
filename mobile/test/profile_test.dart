@@ -130,13 +130,31 @@ void main() {
       expect(find.text('120,5'), findsNothing);
       expect(find.text('123456789'), findsNothing);
       final size = t.getSize(find.byType(BonusCard));
+      double tilt() => t
+          .widget<Transform>(
+            find
+                .descendant(
+                  of: find.byType(BonusCard),
+                  matching: find.byType(Transform),
+                )
+                .first,
+          )
+          .transform
+          .entry(0, 2);
+      await t.pump(const Duration(milliseconds: 1500));
+      expect(tilt(), greaterThan(0));
+      await t.pump(const Duration(seconds: 3));
+      expect(tilt(), lessThan(0));
       await t.tap(find.text('Штрихкод'));
       await t.pumpAndSettle();
+      expect(tilt(), 0);
       expect(find.text('123456789'), findsOneWidget);
       expect(find.text('Штрихкод'), findsNothing);
       expect(t.getSize(find.byType(BonusCard)), size);
       await t.tap(find.byType(BonusCard));
-      await t.pumpAndSettle();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(tilt(), isNot(0));
       expect(find.text('Штрихкод'), findsOneWidget);
       expect(t.takeException(), isNull);
     },

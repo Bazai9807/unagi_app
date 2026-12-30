@@ -496,8 +496,34 @@ class BonusCard extends StatefulWidget {
   State<BonusCard> createState() => _BonusCardState();
 }
 
-class _BonusCardState extends State<BonusCard> {
+class _BonusCardState extends State<BonusCard>
+    with SingleTickerProviderStateMixin {
   bool showBarcode = false;
+  final staticPeriod = const Duration(seconds: 6);
+  late final sway = AnimationController(vsync: this, duration: staticPeriod);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    syncSway();
+  }
+
+  void syncSway() {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      sway.reset();
+    } else if (showBarcode) {
+      sway.stop();
+    } else if (!sway.isAnimating) {
+      sway.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    sway.dispose();
+    super.dispose();
+  }
+
   String display(num n) => n
       .toStringAsFixed(2)
       .replaceFirst(RegExp(r'\.?0+$'), '')
@@ -520,19 +546,35 @@ class _BonusCardState extends State<BonusCard> {
         hint: showBarcode ? 'Вернуть карту' : 'Показать штрихкод',
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () => setState(() => showBarcode = !showBarcode),
+          onTap: () {
+            setState(() => showBarcode = !showBarcode);
+            syncSway();
+          },
           child: TweenAnimationBuilder<double>(
             tween: Tween(begin: 0.0, end: showBarcode ? 1.0 : 0.0),
             duration: const Duration(milliseconds: 480),
             curve: Curves.easeInOutCubic,
             builder: (_, progress, _) {
               final back = progress >= .5;
-              return Transform(
-                alignment: Alignment.center,
-                transform: Matrix4.identity()
-                  ..setEntry(3, 2, .001)
-                  ..rotateY(math.pi * (back ? progress - 1 : progress)),
-                child: _card(data, wallets, back),
+              return AnimatedBuilder(
+                animation: sway,
+                child: RepaintBoundary(child: _card(data, wallets, back)),
+                builder: (_, child) {
+                  final tilt = back
+                      ? 0.0
+                      : math.sin(2 * math.pi * sway.value) *
+                            (math.pi / 18) *
+                            (1 - 2 * progress);
+                  return Transform(
+                    alignment: Alignment.center,
+                    transform: Matrix4.identity()
+                      ..setEntry(3, 2, .001)
+                      ..rotateY(
+                        math.pi * (back ? progress - 1 : progress) + tilt,
+                      ),
+                    child: child,
+                  );
+                },
               );
             },
           ),
