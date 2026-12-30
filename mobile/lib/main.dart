@@ -615,12 +615,17 @@ class _StoreState extends State<Store> {
 
   Future<void> basket() async {
     focus.unfocus();
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => CartSheet(cart, save),
+    setState(() => detail = true);
+    final sent = await Navigator.push<bool>(
+      context,
+      CupertinoPageRoute(builder: (_) => Receive(cart, save: save)),
     );
+    if (!mounted) return;
+    setState(() => detail = false);
+    if (sent == true) {
+      cart.lines.clear();
+      save();
+    }
   }
 
   Widget strip(bool top, List<String> names, int selected) {

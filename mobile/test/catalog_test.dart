@@ -29,7 +29,66 @@ Catalog sample() => Catalog({
     },
   ],
 });
+
+class LocalBasket extends Basket {
+  LocalBasket() : super(sample());
+  @override
+  Future<int> quote() async => total;
+}
+
 void main() {
+  testWidgets(
+    'Single-page basket on a narrow phone updates extras and reaches review',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(320, 720));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final cart = LocalBasket();
+      cart.add(cart.menu.dishes['1']!, {});
+      cart.menu.dishes['2']!.data['name'] = 'Соус сырный';
+      var saves = 0;
+      await t.pumpWidget(
+        MaterialApp(
+          home: Receive(
+            cart,
+            save: () => saves++,
+            load: (_) async => {
+              'branches': [
+                {
+                  'name': 'Точка',
+                  'address': 'Лесная, 1',
+                  'id': 'a',
+                  'modes': {'pickup': true},
+                },
+              ],
+            },
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      Future<void> tap(Finder f) async {
+        await t.ensureVisible(f);
+        await t.pumpAndSettle();
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+
+      await tap(find.byIcon(Icons.add).first);
+      expect(cart.total, 39800);
+      await tap(find.text('Соусы и дополнения'));
+      await tap(find.byIcon(Icons.add).at(1));
+      expect(cart.total, 59700);
+      expect(saves, 2);
+      await tap(find.text('Самовывоз'));
+      await tap(find.text('Точка'));
+      await tap(find.text('Выберите время'));
+      await tap(find.text('Как можно скорее'));
+      await tap(find.text('Выберите способ оплаты'));
+      await tap(find.text('Наличными при получении'));
+      await tap(find.text('Проверить заказ'));
+      expect(find.text('Проверить наличие и сумму'), findsOneWidget);
+      expect(find.text('597 ₽'), findsOneWidget);
+    },
+  );
   test('Group rules, defaults, free portions and extras apply per dish', () {
     final d = Dish({
       ...dish('1', 'a'),

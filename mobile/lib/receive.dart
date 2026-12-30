@@ -1,9 +1,10 @@
 part of 'main.dart';
 
 class Receive extends StatefulWidget {
-  const Receive(this.cart, {super.key, this.load = getApi});
+  const Receive(this.cart, {super.key, this.load = getApi, this.save});
   final Future<Json> Function(String) load;
   final Basket cart;
+  final VoidCallback? save;
   @override
   State<Receive> createState() => _ReceiveState();
 }
@@ -13,7 +14,21 @@ class _ReceiveState extends State<Receive> {
   List? street, house;
   Future<Json>? addresses;
   Future<Json>? delivery;
-  late final Future<Json> config = widget.load('config');
+  late final Future<Json> config = widget.load('config').then((cfg) {
+    if (mounted && branch != null) {
+      final matches = (cfg['branches'] as List).where(
+        (b) => b['id'] == branch && available(b, 'pickup'),
+      );
+      setState(() {
+        if (matches.isEmpty) {
+          branch = null;
+        } else {
+          location = matches.first['address'];
+        }
+      });
+    }
+    return cfg;
+  });
   String? branch = restaurant.pickup;
   String flat = '', comment = '', notice = '';
   int cutlery = 1;
@@ -137,223 +152,686 @@ class _ReceiveState extends State<Receive> {
     return Suggestions(
       key: ValueKey((title, title == 'Дом' ? (street?[0]) : null)),
       title: title,
+      initial: title == 'Дом' ? (house?[0]) : (street?[0]),
       choices: choices,
       onChange: onChange,
     );
   }
 
   void quote() {
-    delivery = house == null ? null : widget.cart.delivery(house![1]);
+    delivery = pickup != false || house == null
+        ? null
+        : widget.cart.delivery(house![1]);
   }
 
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !working,
-    child: SafeArea(
-      child: AbsorbPointer(
-        absorbing: working,
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            0,
-            20,
-            20 + MediaQuery.viewInsetsOf(context).bottom,
+  Basket get cart => widget.cart;
+  late Future<int>? prices = cart.lines.isEmpty ? null : cart.quote();
+  late final extras = cart.menu.dishes.values
+      .where(
+        (d) => RegExp(
+          r'(^|\s)(соус|имбирь|васаби)(\s|$)|^набор соусов',
+          caseSensitive: false,
+        ).hasMatch(d.name),
+      )
+      .toList();
+  String section = '', time = '', payment = '', location = '';
+  final anchors = <String, GlobalKey>{};
+  static const asap = 'Как можно скорее', cash = 'Наличными при получении';
+  void show(String name) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      section = name;
+      notice = '';
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = anchors[name]?.currentContext;
+      if (mounted && target != null) {
+        Scrollable.ensureVisible(
+          target,
+          duration: const Duration(milliseconds: 250),
+        );
+      }
+    });
+  }
+
+  void change(Dish d, int delta, [Picks? picks]) {
+    final line = cart.lines[d.id];
+    if (line == null && cart.lines.length >= 50) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('В корзине уже 50 разных блюд')),
+      );
+      return;
+    }
+    if (line == null || picks != null) {
+      cart.add(d, picks ?? d.defaults());
+    } else {
+      line.count += delta;
+      if (line.count <= 0) cart.lines.remove(d.id);
+    }
+    widget.save?.call();
+    if (cart.lines.isEmpty) {
+      Navigator.pop(context);
+      return;
+    }
+    setState(() {
+      if (section == 'review') section = '';
+      notice = '';
+      prices = cart.quote();
+      quote();
+    });
+  }
+
+  Future<void> edit(Dish d) async {
+    final picks = await Navigator.push<Picks>(
+      context,
+      CupertinoPageRoute(builder: (_) => Details(d, cart.lines[d.id]?.options)),
+    );
+    if (mounted && picks != null) change(d, 1, picks);
+  }
+
+  Widget stepper(int n, int max, ValueChanged<int> update) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final delta in [-1, 1]) ...[
+        if (delta == 1)
+          Text('$n', style: const TextStyle(fontWeight: FontWeight.bold)),
+        IconButton(
+          constraints: const BoxConstraints.tightFor(width: 36, height: 44),
+          padding: EdgeInsets.zero,
+          onPressed: (delta < 0 ? n > 0 : n < max) ? () => update(delta) : null,
+          icon: Icon(delta < 0 ? Icons.remove : Icons.add, size: 20),
+        ),
+      ],
+    ],
+  );
+
+  Widget row(Dish dish) {
+    final item = cart.lines[dish.id];
+    final info = [
+      if (dish.data['weight'] != null) '${dish.data['weight'].round()} г',
+      if (item != null)
+        for (final e in item.options.entries)
+          if (e.value > 0)
+            "${dish.groups[e.key.$1]['items'][e.key.$2]['name']} × ${e.value}",
+    ].join(' · ');
+    final amount = item?.total ?? dish.cost(dish.defaults(), preview: true);
+    final controls = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (item != null)
+          stepper(item.count, 30, (delta) => change(dish, delta))
+        else
+          IconButton(
+            onPressed: () => dish.groups.isNotEmpty || dish.cost({}) == null
+                ? edit(dish)
+                : change(dish, 1),
+            icon: const Icon(Icons.add),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        SizedBox(
+          width: 80,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(
+              amount == null ? '—' : price(amount),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ),
+      ],
+    );
+    final narrow =
+        MediaQuery.sizeOf(context).width < 390 ||
+        MediaQuery.textScalerOf(context).scale(14) > 16;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Row(
             children: [
-              if (!pending) ...[
-                Text(
-                  'Способ получения',
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 18),
-                SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(
-                      value: false,
-                      label: Text('Доставка'),
-                      icon: Icon(Icons.delivery_dining),
-                    ),
-                    ButtonSegment(
-                      value: true,
-                      label: Text('Самовывоз'),
-                      icon: Icon(Icons.storefront),
-                    ),
-                  ],
-                  selected: pickup == null ? {} : {pickup!},
-                  emptySelectionAllowed: true,
-                  onSelectionChanged: (v) => setState(() {
-                    if (v.isEmpty) return;
-                    pickup = v.first;
-                    if (pickup == false) {
-                      addresses ??= widget.load('addresses/unagi-1');
-                      street = null;
-                      house = null;
-                      quote();
-                    }
-                  }),
-                ),
-                if (pickup == true)
-                  FutureBuilder(
-                    key: const ValueKey('config'),
-                    future: config,
-                    builder: (_, snapshot) {
-                      if (snapshot.hasError) {
-                        return const Text('Не удалось получить список точек');
-                      }
-                      if (!snapshot.hasData) {
-                        return const LinearProgressIndicator();
-                      }
-                      return Column(
-                        children: [
-                          for (final b in snapshot.requireData['branches'])
-                            if (available(b, 'pickup'))
-                              ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: Text(b['name']),
-                                subtitle: Text(b['address']),
-                                trailing: Icon(
-                                  branch == b['id']
-                                      ? Icons.check_circle
-                                      : Icons.circle_outlined,
-                                ),
-                                onTap: () {
-                                  setState(() => branch = b['id']);
-                                  restaurant.select(b['id']);
-                                },
-                              ),
-                        ],
-                      );
-                    },
-                  ),
-                if (pickup == false)
-                  FutureBuilder(
-                    key: const ValueKey('addresses'),
-                    future: addresses,
-                    builder: (_, snapshot) {
-                      if (snapshot.hasError) {
-                        return TextButton(
-                          onPressed: () => setState(
-                            () => addresses = widget.load('addresses/unagi-1'),
-                          ),
-                          child: const Text('Повторить загрузку улиц'),
-                        );
-                      }
-                      if (!snapshot.hasData) {
-                        return const LinearProgressIndicator();
-                      }
-                      return Column(
-                        children: [
-                          autocomplete(
-                            'Город и улица',
-                            snapshot.requireData['streets'],
-                            (s) => setState(() {
-                              street = s;
-                              house = null;
-                              quote();
-                            }),
-                          ),
-                          if (street != null)
-                            autocomplete(
-                              'Дом',
-                              street![1],
-                              (h) => setState(() {
-                                house = h;
-                                quote();
-                              }),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                const SizedBox(height: 18),
-                if (pickup == false && delivery != null)
-                  FutureBuilder(
-                    key: const ValueKey('delivery'),
-                    future: delivery,
-                    builder: (_, snapshot) {
-                      if (snapshot.connectionState != ConnectionState.done) {
-                        return const LinearProgressIndicator();
-                      }
-                      if (!snapshot.hasData) {
-                        return const Text(
-                          'Нет расчёта для этого адреса. Проверьте зону и минимальную сумму.',
-                        );
-                      }
-                      final data = snapshot.requireData;
-                      return Text(
-                        '${data['delivery']['branchName']} · ${data['delivery']['minutes']} мин\nДоставка  ${price(data['deliveryFeeMinor'])}\nИтого  ${price(data['totalMinor'])}',
-                        style: const TextStyle(fontSize: 18),
-                      );
-                    },
-                  )
-                else
-                  Text('Блюда   ${price(widget.cart.total)}'),
-                const SizedBox(height: 18),
-                if (pickup == false)
-                  TextFormField(
-                    initialValue: flat,
-                    maxLength: 20,
-                    decoration: const InputDecoration(
-                      labelText: 'Квартира / офис',
-                    ),
-                    onChanged: (v) => flat = v,
-                  ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Приборы'),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
+              Expanded(
+                child: InkWell(
+                  onTap: () => edit(dish),
+                  child: Row(
                     children: [
-                      IconButton(
-                        onPressed: cutlery > 0
-                            ? () => setState(() => cutlery--)
-                            : null,
-                        icon: const Icon(Icons.remove),
+                      ClipRRect(
+                        borderRadius: appCorners,
+                        child: SizedBox.square(
+                          dimension: 56,
+                          child: photo(dish.photo, width: 200),
+                        ),
                       ),
-                      Text('$cutlery'),
-                      IconButton(
-                        onPressed: cutlery < 10
-                            ? () => setState(() => cutlery++)
-                            : null,
-                        icon: const Icon(Icons.add),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              dish.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            if (info.isNotEmpty)
+                              Text(
+                                info,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            if (narrow)
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: controls,
+                              ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
                 ),
-                const ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('Оплата'),
-                  subtitle: Text('Наличными при получении'),
-                ),
-                TextFormField(
-                  initialValue: comment,
-                  maxLength: 250,
-                  decoration: const InputDecoration(
-                    labelText: 'Комментарий к заказу',
-                  ),
-                  onChanged: (v) => comment = v,
-                ),
-              ],
-              if (notice.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(notice),
-                ),
-              if (working)
-                const LinearProgressIndicator()
-              else
-                FilledButton(
-                  onPressed: checkout,
-                  child: Text(
-                    pending
-                        ? 'Проверить отправленный заказ'
-                        : 'Проверить заказ',
-                  ),
-                ),
+              ),
+              if (!narrow) controls,
             ],
           ),
+        ),
+        const Divider(height: 1),
+      ],
+    );
+  }
+
+  Widget block(String label, String value, Widget content) => Column(
+    key: anchors.putIfAbsent(label, () => GlobalKey()),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      InkWell(
+        onTap: () => show(section == label ? '' : label),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 17),
+          child: Row(
+            children: [
+              Flexible(
+                flex: 3,
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 18,
+                  ),
+                ),
+              ),
+              if (value.isEmpty)
+                const Spacer()
+              else
+                Expanded(
+                  flex: 2,
+                  child: Text(
+                    value,
+                    textAlign: TextAlign.end,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              Icon(section == label ? Icons.expand_less : Icons.expand_more),
+            ],
+          ),
+        ),
+      ),
+      if (section == label) content,
+      const Divider(height: 1),
+    ],
+  );
+
+  Widget choices(
+    List<String> labels,
+    String selected,
+    String supported,
+    ValueChanged<String> choose,
+  ) => Column(
+    children: [
+      for (final label in labels)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(label),
+          enabled: label == supported,
+          subtitle: label == supported ? null : const Text('Пока недоступно'),
+          trailing: Icon(
+            label == selected ? Icons.check_circle : Icons.circle_outlined,
+          ),
+          onTap: () => setState(() {
+            choose(label);
+            section = '';
+          }),
+        ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !working,
+    child: AbsorbPointer(
+      absorbing: working,
+      child: FutureBuilder<int>(
+        future: prices,
+        builder: (_, check) => FutureBuilder<Json>(
+          future: delivery,
+          builder: (_, result) {
+            final data = result.connectionState == ConnectionState.done
+                ? result.data
+                : null;
+            final address = [
+              if (street != null) street![0],
+              if (house != null) house![0],
+              if (flat.isNotEmpty) 'кв. $flat',
+            ].join(', ');
+            final place = pickup == true ? 'Точка самовывоза' : 'Адрес';
+            final next = pickup == null
+                ? 'Способ получения'
+                : (pickup == true
+                      ? branch == null || location.isEmpty
+                      : data == null)
+                ? place
+                : time.isEmpty
+                ? 'Когда получить'
+                : payment.isEmpty
+                ? 'Оплата'
+                : 'review';
+            final review = section == 'review' && next == 'review';
+            final title = pending
+                ? 'Проверить отправленный заказ'
+                : review
+                ? 'Проверить наличие и сумму'
+                : switch (next) {
+                    'Способ получения' => 'Выберите способ получения',
+                    'Адрес' => 'Укажите адрес',
+                    'Точка самовывоза' => 'Выберите точку',
+                    'Когда получить' => 'Выберите время',
+                    'Оплата' => 'Выберите способ оплаты',
+                    _ => 'Проверить заказ',
+                  };
+            return Scaffold(
+              appBar: AppBar(
+                centerTitle: true,
+                title: Image.asset('assets/unagi-logo.png', height: 34),
+                actions: [
+                  if (!pending)
+                    PopupMenuButton<int>(
+                      tooltip: 'Действия с корзиной',
+                      icon: const Icon(Icons.more_horiz),
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: 1,
+                          child: Text('Очистить корзину'),
+                        ),
+                      ],
+                      onSelected: (_) async {
+                        if (await confirmAction(
+                              context,
+                              'Очистить корзину?',
+                              'Очистить',
+                            ) &&
+                            context.mounted) {
+                          cart.lines.clear();
+                          widget.save?.call();
+                          Navigator.pop(context);
+                        }
+                      },
+                    ),
+                ],
+              ),
+              body: SafeArea(
+                bottom: false,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Корзина ',
+                            style: TextStyle(
+                              fontSize: 32,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            cart.lines.values
+                                .fold<int>(0, (n, l) => n + l.count)
+                                .toString(),
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      if (!pending) ...[
+                        for (final line in cart.lines.values) row(line.dish),
+                        if (extras.isNotEmpty)
+                          block(
+                            'Соусы и дополнения',
+                            '',
+                            Column(
+                              children: [
+                                if (section == 'Соусы и дополнения')
+                                  for (final dish in extras) row(dish),
+                              ],
+                            ),
+                          ),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Приборы'),
+                          trailing: stepper(
+                            cutlery,
+                            10,
+                            (delta) => setState(() => cutlery += delta),
+                          ),
+                        ),
+                        const Divider(height: 1),
+                        Column(
+                          key: anchors.putIfAbsent(
+                            'Способ получения',
+                            () => GlobalKey(),
+                          ),
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 14),
+                              child: Text(
+                                'Способ получения',
+                                style: TextStyle(
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            SegmentedButton<bool>(
+                              segments: const [
+                                ButtonSegment(
+                                  value: false,
+                                  label: Text('Доставка'),
+                                  icon: Icon(Icons.delivery_dining),
+                                ),
+                                ButtonSegment(
+                                  value: true,
+                                  label: Text('Самовывоз'),
+                                  icon: Icon(Icons.storefront),
+                                ),
+                              ],
+                              selected: pickup == null ? {} : {pickup!},
+                              emptySelectionAllowed: true,
+                              onSelectionChanged: (v) => setState(() {
+                                if (v.isEmpty) return;
+                                pickup = v.first;
+                                section = pickup!
+                                    ? 'Точка самовывоза'
+                                    : 'Адрес';
+                                notice = '';
+                                if (!pickup!) {
+                                  addresses ??= widget.load(
+                                    'addresses/unagi-1',
+                                  );
+                                }
+                                quote();
+                              }),
+                            ),
+                          ],
+                        ),
+                        if (pickup == true)
+                          block(
+                            place,
+                            location,
+                            FutureBuilder(
+                              key: const ValueKey('config'),
+                              future: config,
+                              builder: (_, snapshot) {
+                                if (snapshot.hasError) {
+                                  return const Text(
+                                    'Не удалось получить список точек',
+                                  );
+                                }
+                                if (!snapshot.hasData) {
+                                  return const LinearProgressIndicator();
+                                }
+                                return Column(
+                                  children: [
+                                    for (final b
+                                        in snapshot.requireData['branches'])
+                                      if (available(b, 'pickup'))
+                                        ListTile(
+                                          contentPadding: EdgeInsets.zero,
+                                          title: Text(b['name']),
+                                          subtitle: Text(b['address']),
+                                          trailing: Icon(
+                                            branch == b['id']
+                                                ? Icons.check_circle
+                                                : Icons.circle_outlined,
+                                          ),
+                                          onTap: () {
+                                            setState(() {
+                                              branch = b['id'];
+                                              location = b['address'];
+                                              section = '';
+                                            });
+                                            restaurant.select(b['id']);
+                                          },
+                                        ),
+                                  ],
+                                );
+                              },
+                            ),
+                          )
+                        else if (pickup == false) ...[
+                          block(
+                            place,
+                            address,
+                            Column(
+                              children: [
+                                FutureBuilder(
+                                  key: const ValueKey('addresses'),
+                                  future: addresses,
+                                  builder: (_, snapshot) {
+                                    if (snapshot.hasError) {
+                                      return TextButton(
+                                        onPressed: () => setState(
+                                          () => addresses = widget.load(
+                                            'addresses/unagi-1',
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          'Повторить загрузку улиц',
+                                        ),
+                                      );
+                                    }
+                                    if (!snapshot.hasData) {
+                                      return const LinearProgressIndicator();
+                                    }
+                                    return Column(
+                                      children: [
+                                        autocomplete(
+                                          'Город и улица',
+                                          snapshot.requireData['streets'],
+                                          (s) => setState(() {
+                                            street = s;
+                                            house = null;
+                                            quote();
+                                          }),
+                                        ),
+                                        if (street != null)
+                                          autocomplete(
+                                            'Дом',
+                                            street![1],
+                                            (h) => setState(() {
+                                              house = h;
+                                              quote();
+                                            }),
+                                          ),
+                                      ],
+                                    );
+                                  },
+                                ),
+
+                                if (house != null)
+                                  TextFormField(
+                                    initialValue: flat,
+                                    maxLength: 20,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Квартира / офис',
+                                    ),
+                                    onChanged: (v) => flat = v,
+                                  ),
+                                const Text(
+                                  '© Участники OpenStreetMap · ODbL 1.0',
+                                  style: TextStyle(fontSize: 11),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (delivery != null)
+                            if (data != null)
+                              ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(
+                                  "${data['delivery']['branchName']} · ${data['delivery']['minutes']} мин",
+                                ),
+                                trailing: Text(
+                                  "Доставка ${price(data['deliveryFeeMinor'])}",
+                                ),
+                              )
+                            else if (result.hasError)
+                              TextButton(
+                                onPressed: () => setState(quote),
+                                child: const Text(
+                                  'Проверьте зону и минимальную сумму. Повторить расчёт',
+                                ),
+                              )
+                            else
+                              const LinearProgressIndicator(),
+                        ],
+                        if (pickup != null) ...[
+                          block(
+                            'Когда получить',
+                            time,
+                            choices(
+                              [asap, 'Через час', 'Через два часа'],
+                              time,
+                              asap,
+                              (v) => time = v,
+                            ),
+                          ),
+                          block(
+                            'Оплата',
+                            payment,
+                            choices(
+                              [
+                                'Картой онлайн',
+                                'СБП',
+                                cash,
+                                if (pickup == false) 'QR-код курьеру',
+                              ],
+                              payment,
+                              cash,
+                              (v) => payment = v,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          TextFormField(
+                            key: const ValueKey('comment'),
+                            initialValue: comment,
+                            maxLength: 250,
+                            maxLines: 2,
+                            decoration: const InputDecoration(
+                              labelText: 'Комментарий к заказу',
+                            ),
+                            onChanged: (v) => comment = v,
+                          ),
+                        ],
+                        if (review)
+                          ListTile(
+                            key: anchors.putIfAbsent(
+                              'review',
+                              () => GlobalKey(),
+                            ),
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              pickup == true ? 'Самовывоз' : 'Доставка',
+                            ),
+                            subtitle: Text(
+                              "${pickup == true ? location : address}\n$time · $payment",
+                            ),
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              bottomNavigationBar: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Divider(),
+                      if (!pending)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                data == null ? 'Стоимость блюд' : 'С доставкой',
+                              ),
+                            ),
+                            Text(
+                              price(data?['totalMinor'] ?? cart.total),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 21,
+                              ),
+                            ),
+                          ],
+                        ),
+                      if (!pending && check.hasError)
+                        TextButton(
+                          onPressed: () =>
+                              setState(() => prices = cart.quote()),
+                          child: const Text(
+                            'Не удалось сверить цены. Повторить',
+                          ),
+                        )
+                      else if (check.hasData && check.data != cart.total)
+                        const Text('Меню изменилось. Обновите цены.'),
+                      if (notice.isNotEmpty) Text(notice),
+                      const SizedBox(height: 8),
+                      if (working)
+                        const LinearProgressIndicator()
+                      else
+                        FilledButton.icon(
+                          onPressed: pending
+                              ? checkout
+                              : review
+                              ? (check.connectionState ==
+                                            ConnectionState.done &&
+                                        check.data == cart.total
+                                    ? checkout
+                                    : null)
+                              : () => show(next),
+                          label: Text(title),
+                          icon: const Icon(Icons.arrow_forward),
+                          iconAlignment: IconAlignment.end,
+                        ),
+                      if (!pending)
+                        const Text(
+                          'До нажатия «Отправить заказ» заказ не оформлен',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 11),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     ),
@@ -363,10 +841,12 @@ class _ReceiveState extends State<Receive> {
 class Suggestions extends StatefulWidget {
   const Suggestions({
     super.key,
+    this.initial,
     required this.title,
     required this.choices,
     required this.onChange,
   });
+  final String? initial;
   final String title;
   final List choices;
   final ValueChanged<List?> onChange;
@@ -375,7 +855,7 @@ class Suggestions extends StatefulWidget {
 }
 
 class _SuggestionsState extends State<Suggestions> {
-  final controller = TextEditingController();
+  late final controller = TextEditingController(text: widget.initial);
   bool typing = false;
   @override
   void dispose() {
