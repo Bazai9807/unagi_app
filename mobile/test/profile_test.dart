@@ -93,7 +93,8 @@ void main() {
     );
     await t.pumpAndSettle();
     for (final n in [4, 8, 12, 13]) {
-      expect(find.byType(ExpansionTile), findsNWidgets(n));
+      expect(find.byType(ExpansionTile), findsNothing);
+      expect(find.byType(OrderReceipt), findsNWidgets(n));
       expect(find.text('item$n × 1'), findsOneWidget);
       if (n < 13) {
         await t.ensureVisible(find.text('Показать ещё'));
@@ -104,6 +105,47 @@ void main() {
     }
     expect(find.text('Показать ещё'), findsNothing);
     expect(calls, 2);
+  });
+  testWidgets('Receipt stays visible after tap in a narrow dark profile', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: const Scaffold(
+          body: SingleChildScrollView(
+            child: SizedBox(
+              width: 280,
+              child: OrderReceipt({
+                'number': 42,
+                'mode': 'delivery',
+                'status': 'closed',
+                'total': 129900,
+                'branch': 'Московская',
+                'method': 'Наличные',
+                'fee': 0,
+                'discount': 20000,
+                'address': 'Улица с очень длинным названием, 123',
+                'lines': [
+                  {
+                    'name': 'Большой набор с лососем и огурцом',
+                    'quantity': 2,
+                    'sum': 129900,
+                  },
+                ],
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Заказ № 42'));
+    await t.pumpAndSettle();
+    expect(find.text('ИТОГО'), findsOneWidget);
+    expect(find.text('1299 ₽'), findsNWidgets(2));
+    expect(find.text('0 ₽'), findsOneWidget);
+    expect(find.textContaining('лососем'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
   testWidgets(
     'Reduced motion stops card sway but leaves the barcode accessible',

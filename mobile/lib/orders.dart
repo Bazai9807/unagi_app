@@ -381,56 +381,29 @@ class _HistoryState extends State<History> {
       else if (rows.isEmpty && !busy)
         const Text('Заказов пока нет'),
       for (final o in rows.take(limit))
-        Card(
-          child: ExpansionTile(
-            initiallyExpanded: true,
-            key: ValueKey(o['id']),
-            title: Text('№ ${o['number'] ?? '—'} · ${price(o['total'])}'),
-            subtitle: Text(
-              '${states[o['status']] ?? 'Статус уточняется'}\n${destination(o)}',
-            ),
-            children: [
-              ListTile(
-                title: Text(
-                  [o['branch'], o['method']].whereType<String>().join(' · '),
-                ),
-                subtitle: Text(
-                  DateTime.tryParse(
-                        o['created'] ?? '',
-                      )?.toLocal().toString().split('.').first ??
-                      '',
-                ),
+        OrderReceipt(
+          o,
+          key: ValueKey(o['id']),
+          actions: [
+            if (o['pending'] == true)
+              const Text('Ожидаем отмены')
+            else if (o['canCancel'] == true && o['stale'] != true)
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        if (await confirmAction(
+                              context,
+                              'Отменить заказ № ${o['number']}?',
+                              'Отменить заказ',
+                            ) &&
+                            mounted) {
+                          await load(cancel: o['id']);
+                        }
+                      },
+                child: const Text('Отменить заказ'),
               ),
-              for (final l in o['lines'] ?? [])
-                ListTile(
-                  title: Text('${l['name']} × ${l['quantity']}'),
-                  trailing: l['sum'] is int ? Text(price(l['sum'])) : null,
-                ),
-              if (o['fee'] is int)
-                ListTile(
-                  title: const Text('Доставка'),
-                  trailing: Text(price(o['fee'])),
-                ),
-              if (o['pending'] == true)
-                const Text('Ожидаем отмены')
-              else if (o['canCancel'] == true && o['stale'] != true)
-                TextButton(
-                  onPressed: busy
-                      ? null
-                      : () async {
-                          if (await confirmAction(
-                                context,
-                                'Отменить заказ № ${o['number']}?',
-                                'Отменить заказ',
-                              ) &&
-                              mounted) {
-                            await load(cancel: o['id']);
-                          }
-                        },
-                  child: const Text('Отменить заказ'),
-                ),
-            ],
-          ),
+          ],
         ),
       if (next != null || limit < rows.length)
         TextButton(
@@ -471,3 +444,149 @@ Future<bool> confirmAction(
       ),
     ) ??
     false;
+
+class OrderReceipt extends StatelessWidget {
+  const OrderReceipt(this.order, {super.key, this.actions = const []});
+  final Json order;
+  final List<Widget> actions;
+  static const ink = Color(0xff19191b);
+  static const secondary = Color(0xff59595c);
+  static const note = TextStyle(color: secondary, fontSize: 13, height: 1.4);
+  static const bold = TextStyle(fontSize: 19, fontWeight: FontWeight.w800);
+  Widget line(String name, String? amount, {bool total = false}) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(flex: 3, child: Text(name, style: total ? bold : null)),
+        if (amount != null) ...[
+          const SizedBox(width: 10),
+          Flexible(
+            flex: 2,
+            fit: FlexFit.tight,
+            child: Text(
+              amount,
+              textAlign: TextAlign.end,
+              style: total
+                  ? bold
+                  : const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
+
+  Widget get divider => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: LayoutBuilder(
+      builder: (_, c) => Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: List.generate(
+          (c.maxWidth / 8).floor(),
+          (_) => const SizedBox(
+            width: 4,
+            height: 1,
+            child: ColoredBox(color: Color(0xffaaa9a5)),
+          ),
+        ),
+      ),
+    ),
+  );
+  @override
+  Widget build(BuildContext context) {
+    final o = order;
+    final created = DateTime.tryParse(o['created'] ?? '')?.toLocal();
+    String pad(int n) => n.toString().padLeft(2, '0');
+    final pickup = o['mode'] == 'pickup';
+    final branch = o['branch']?.toString().trim() ?? '';
+    final address = o['address']?.toString().trim() ?? '';
+    final discount = o['discount'];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
+      child: PhysicalShape(
+        color: white,
+        shadowColor: Colors.black38,
+        elevation: 3,
+        clipper: const _ReceiptEdges(),
+        clipBehavior: Clip.antiAlias,
+        child: DefaultTextStyle(
+          style: const TextStyle(color: ink, fontSize: 15, height: 1.32),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 23, 18, 22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'UNAGI',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 20,
+                    letterSpacing: 3,
+                  ),
+                ),
+                if (branch.isNotEmpty)
+                  Text(branch, textAlign: TextAlign.center, style: note),
+                divider,
+                Text('Заказ № ${o['number'] ?? '—'}', style: bold),
+                if (created != null)
+                  Text(
+                    '${pad(created.day)}.${pad(created.month)}.${created.year}  ·  ${pad(created.hour)}:${pad(created.minute)}',
+                    style: note,
+                  ),
+                const SizedBox(height: 8),
+                Text(
+                  "${pickup ? 'Самовывоз' : 'Доставка'} · ${states[o['status']] ?? 'Статус уточняется'}",
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                if (!pickup && address.isNotEmpty) Text(address, style: note),
+                divider,
+                for (final l in o['lines'] ?? [])
+                  line(
+                    "${l['name']} × ${l['quantity']}",
+                    l['sum'] is int ? price(l['sum']) : null,
+                  ),
+                if (!pickup && o['fee'] is int)
+                  line('Доставка', price(o['fee'])),
+                if (!pickup && discount is int && discount > 0)
+                  Text(
+                    'Скидка на доставку учтена · ${price(discount)}',
+                    style: note,
+                  ),
+                divider,
+                line('ИТОГО', price(o['total']), total: true),
+                if ((o['method'] ?? '').toString().trim().isNotEmpty)
+                  Text("Оплата · ${o['method']}", style: note),
+                ...actions,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReceiptEdges extends CustomClipper<Path> {
+  const _ReceiptEdges();
+  @override
+  Path getClip(Size size) {
+    final count = math.max(1, (size.width / 12).round());
+    final step = size.width / count;
+    final path = Path();
+    for (var i = 0; i < count; i++) {
+      path.lineTo((i + .5) * step, 5);
+      path.lineTo((i + 1) * step, 0);
+    }
+    path.lineTo(size.width, size.height);
+    for (var i = count; i > 0; i--) {
+      path.lineTo((i - .5) * step, size.height - 5);
+      path.lineTo((i - 1) * step, size.height);
+    }
+    return path..close();
+  }
+
+  @override
+  bool shouldReclip(_ReceiptEdges oldClipper) => false;
+}
