@@ -81,7 +81,7 @@ class _DetailsState extends State<Details> {
       scale: n > 0 ? 1 : .94,
       child: Material(
         color: n > 0 ? const Color(0x88757575) : const Color(0x40eeeeee),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: appCorners,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => adjust(g, i, 1),
@@ -92,7 +92,7 @@ class _DetailsState extends State<Details> {
                 height: 56,
                 width: 56,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: appCorners,
                   child: item['image'] == null
                       ? const Icon(Icons.restaurant_outlined)
                       : photo(item['image'], width: 170),
@@ -447,7 +447,7 @@ class _CartSheetState extends State<CartSheet> {
                     child: Row(
                       children: [
                         ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: appCorners,
                           child: SizedBox.square(
                             dimension: 72,
                             child: photo(line.dish.photo, width: 200),

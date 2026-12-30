@@ -210,6 +210,8 @@ class _AccountState extends State<Account> {
             ),
           if (guest != null || widget.menu != null && !login) ...[
             Card(
+              clipBehavior: Clip.antiAlias,
+              shape: appShape,
               color: Theme.of(context).colorScheme.primary,
               child: ListTile(
                 textColor: Theme.of(context).colorScheme.onPrimary,
@@ -357,7 +359,7 @@ class _AccountState extends State<Account> {
                 child: Column(
                   children: [
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: appCorners,
                       child: SizedBox.square(
                         dimension: 164,
                         child: photo(
@@ -616,7 +618,7 @@ class _BonusCardState extends State<BonusCard>
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: appCorners,
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -749,7 +751,7 @@ class _BonusCardState extends State<BonusCard>
                         DecoratedBox(
                           decoration: BoxDecoration(
                             color: ink,
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: appCorners,
                           ),
                           child: const Padding(
                             padding: EdgeInsets.symmetric(
@@ -774,7 +776,7 @@ class _BonusCardState extends State<BonusCard>
                   width: double.infinity,
                   decoration: BoxDecoration(
                     color: white,
-                    borderRadius: BorderRadius.circular(11),
+                    borderRadius: appCorners,
                   ),
                   padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
                   child: Column(

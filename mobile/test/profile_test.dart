@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:unagi_pilot/main.dart';
 import 'package:unagi_pilot/catalog.dart';
-import 'catalog_test.dart' show sample;
+import 'catalog_test.dart' show sample, dish;
 
 void main() {
   test('Vertical menu coasts half as far as build 207 at the same speed', () {
@@ -31,6 +31,45 @@ void main() {
         closeTo(0.5, 0.001),
       );
     }
+  });
+  testWidgets('Menu photos stay equal across title lengths and counters', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(360, 780);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final catalog = Catalog({
+      'revision': 12,
+      'source': 'iiko',
+      'products': [
+        dish('1', 'a'),
+        {...dish('2', 'a'), 'name': 'Филадельфия с лососем и огурцом'},
+      ],
+      'categories': [
+        ['all', 'Всё меню'],
+        ['a', 'Рыба'],
+      ],
+      'parents': [
+        {
+          'name': 'Основное',
+          'categoryIds': ['a'],
+        },
+      ],
+    });
+    await t.pumpWidget(
+      MaterialApp(home: Store(cart: Basket(catalog), active: false)),
+    );
+    await t.pumpAndSettle();
+    final photos = find.byWidgetPredicate(
+      (w) => w is ColoredBox && w.color == tile,
+    );
+    final original = t.getSize(photos.first);
+    expect(t.getSize(photos.at(1)), original);
+    await t.tap(find.byTooltip('Добавить').first);
+    await t.pumpAndSettle();
+    expect(t.getSize(photos.first), original);
   });
   testWidgets('Counter replaces plus and removes last item', (t) async {
     t.view.physicalSize = const Size(360, 780);
@@ -95,6 +134,11 @@ void main() {
     for (final n in [4, 8, 12, 13]) {
       expect(find.byType(ExpansionTile), findsNothing);
       expect(find.byType(OrderReceipt), findsNWidgets(n));
+      final paper = find.descendant(
+        of: find.byType(OrderReceipt),
+        matching: find.byType(PhysicalShape),
+      );
+      expect(t.widget<PhysicalShape>(paper.first).color, Colors.white);
       expect(find.text('item$n × 1'), findsOneWidget);
       if (n < 13) {
         await t.ensureVisible(find.text('Показать ещё'));
@@ -138,6 +182,15 @@ void main() {
           ),
         ),
       ),
+    );
+    final paper = find.descendant(
+      of: find.byType(OrderReceipt),
+      matching: find.byType(PhysicalShape),
+    );
+    expect(t.widget<PhysicalShape>(paper).color, const Color(0xff26282f));
+    expect(
+      DefaultTextStyle.of(t.element(find.text('ИТОГО'))).style.color,
+      Colors.white,
     );
     await t.tap(find.text('Заказ № 42'));
     await t.pumpAndSettle();

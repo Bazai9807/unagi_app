@@ -249,7 +249,7 @@ class _TrackingBarState extends State<TrackingBar> {
           },
           child: Material(
             elevation: 8,
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: appCorners,
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Row(
@@ -449,9 +449,6 @@ class OrderReceipt extends StatelessWidget {
   const OrderReceipt(this.order, {super.key, this.actions = const []});
   final Json order;
   final List<Widget> actions;
-  static const ink = Color(0xff19191b);
-  static const secondary = Color(0xff59595c);
-  static const note = TextStyle(color: secondary, fontSize: 13, height: 1.4);
   static const bold = TextStyle(fontSize: 19, fontWeight: FontWeight.w800);
   Widget line(String name, String? amount, {bool total = false}) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 4),
@@ -477,17 +474,19 @@ class OrderReceipt extends StatelessWidget {
     ),
   );
 
-  Widget get divider => Padding(
+  Widget _divider(bool night) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 12),
     child: LayoutBuilder(
       builder: (_, c) => Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: List.generate(
           (c.maxWidth / 8).floor(),
-          (_) => const SizedBox(
+          (_) => SizedBox(
             width: 4,
             height: 1,
-            child: ColoredBox(color: Color(0xffaaa9a5)),
+            child: ColoredBox(
+              color: night ? const Color(0xff72747c) : const Color(0xffaaa9a5),
+            ),
           ),
         ),
       ),
@@ -496,6 +495,13 @@ class OrderReceipt extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final o = order;
+    final night = Theme.of(context).brightness == Brightness.dark;
+    final divider = _divider(night);
+    final note = TextStyle(
+      color: night ? const Color(0xffc7c8ce) : const Color(0xff59595c),
+      fontSize: 13,
+      height: 1.4,
+    );
     final created = DateTime.tryParse(o['created'] ?? '')?.toLocal();
     String pad(int n) => n.toString().padLeft(2, '0');
     final pickup = o['mode'] == 'pickup';
@@ -505,13 +511,17 @@ class OrderReceipt extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
       child: PhysicalShape(
-        color: white,
+        color: night ? const Color(0xff26282f) : white,
         shadowColor: Colors.black38,
         elevation: 3,
         clipper: const _ReceiptEdges(),
         clipBehavior: Clip.antiAlias,
         child: DefaultTextStyle(
-          style: const TextStyle(color: ink, fontSize: 15, height: 1.32),
+          style: TextStyle(
+            color: night ? white : const Color(0xff19191b),
+            fontSize: 15,
+            height: 1.32,
+          ),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(18, 23, 18, 22),
             child: Column(

@@ -115,8 +115,14 @@ class Restaurant extends ChangeNotifier {
     return ThemeData(
       colorScheme: scheme,
       scaffoldBackgroundColor: paper,
+      cardTheme: const CardThemeData(shape: appShape),
+      dialogTheme: const DialogThemeData(shape: appShape),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(shape: appShape),
+      ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          shape: appShape,
           backgroundColor: accent,
           foregroundColor: scheme.onPrimary,
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
@@ -126,7 +132,7 @@ class Restaurant extends ChangeNotifier {
         backgroundColor: paper,
         showDragHandle: true,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+          borderRadius: BorderRadius.vertical(top: appCorner),
         ),
       ),
     );

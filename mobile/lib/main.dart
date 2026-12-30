@@ -24,6 +24,9 @@ part 'orders.dart';
 part 'receive.dart';
 part 'settings.dart';
 
+const appCorner = Radius.circular(22);
+const appCorners = BorderRadius.all(appCorner);
+const appShape = RoundedRectangleBorder(borderRadius: appCorners);
 const orange = Color(0xffc94d00);
 const muted = Color(0xff93959b);
 const white = Colors.white;
@@ -331,7 +334,7 @@ class Quantity extends StatelessWidget {
       child: Center(
         child: Material(
           color: scheme.primaryContainer,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: appCorners,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -679,7 +682,7 @@ class _StoreState extends State<Store> {
   Widget card(Dish d) => Material(
     color: Theme.of(context).colorScheme.surfaceContainerLow,
     clipBehavior: Clip.antiAlias,
-    borderRadius: BorderRadius.circular(22),
+    borderRadius: appCorners,
     child: InkWell(
       onTap: () => open(d),
       child: Column(
@@ -698,55 +701,62 @@ class _StoreState extends State<Store> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 9, 10, 0),
-            child: Text(
-              d.name,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 16, height: 1.13),
+            child: SizedBox(
+              height:
+                  (MediaQuery.textScalerOf(context).scale(16) * 1.13)
+                      .ceilToDouble() *
+                  2,
+              child: Text(
+                d.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 16, height: 1.13),
+              ),
             ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 6, 6),
-            child: Row(
-              children: [
-                Expanded(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      price(d.data['priceMinor']),
-                      style: TextStyle(
-                        color: Theme.of(context).brightness == Brightness.dark
-                            ? white
-                            : restaurant.color(
-                                'price',
-                                Theme.of(context).colorScheme.onSurface,
-                              ),
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
+            child: SizedBox(
+              height: 48,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        price(d.data['priceMinor']),
+                        style: TextStyle(
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? white
+                              : restaurant.color(
+                                  'price',
+                                  Theme.of(context).colorScheme.onSurface,
+                                ),
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                if (cart.lines[d.id] case final line?)
-                  Quantity(line, save)
-                else
-                  IconButton.filled(
-                    style: IconButton.styleFrom(
-                      backgroundColor: const Color(0xff303034),
-                      foregroundColor: white,
-                      minimumSize: const Size.square(36),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                  if (cart.lines[d.id] case final line?)
+                    Quantity(line, save)
+                  else
+                    IconButton.filled(
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0xff303034),
+                        foregroundColor: white,
+                        minimumSize: const Size.square(36),
+                        shape: RoundedRectangleBorder(borderRadius: appCorners),
+                      ),
+                      onPressed: () => d.groups.isEmpty ? add(d, {}) : open(d),
+                      tooltip: d.groups.isEmpty ? 'Добавить' : 'Настроить',
+                      icon: Icon(
+                        d.groups.isEmpty ? Icons.add : Icons.chevron_right,
                       ),
                     ),
-                    onPressed: () => d.groups.isEmpty ? add(d, {}) : open(d),
-                    tooltip: d.groups.isEmpty ? 'Добавить' : 'Настроить',
-                    icon: Icon(
-                      d.groups.isEmpty ? Icons.add : Icons.chevron_right,
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -1031,7 +1041,7 @@ class _StoreState extends State<Store> {
                   decoration: BoxDecoration(
                     color: Theme.of(context).scaffoldBackgroundColor,
                     borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(closed ? 26 : 0),
+                      top: closed ? appCorner : Radius.zero,
                     ),
                   ),
                   child: Column(
@@ -1078,7 +1088,7 @@ class _StoreState extends State<Store> {
                                           ),
                                     contentPadding: EdgeInsets.zero,
                                     border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(16),
+                                      borderRadius: appCorners,
                                       borderSide: BorderSide.none,
                                     ),
                                   ),
