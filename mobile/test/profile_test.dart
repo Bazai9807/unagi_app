@@ -1,0 +1,103 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:unagi_pilot/main.dart';
+import 'package:unagi_pilot/catalog.dart';
+import 'catalog_test.dart' show sample;
+
+void main() {
+  testWidgets('Counter replaces plus and removes last item', (t) async {
+    t.view.physicalSize = const Size(360, 780);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final basket = Basket(sample());
+    await t.pumpWidget(MaterialApp(home: Store(cart: basket, active: false)));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Добавить').first);
+    await t.pumpAndSettle();
+    expect(find.byType(Quantity), findsOneWidget);
+    await t.tap(find.byTooltip('Увеличить'));
+    await t.pumpAndSettle();
+    expect(basket.lines.values.single.count, 2);
+    for (int i = 0; i < 2; i++) {
+      await t.tap(find.byTooltip('Уменьшить'));
+      await t.pumpAndSettle();
+    }
+    expect(basket.lines, isEmpty);
+    expect(find.byType(Quantity), findsNothing);
+  });
+  testWidgets('Four open orders per click across ten-row server pages', (
+    t,
+  ) async {
+    int calls = 0;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: History(
+              fetch: (path, body) async {
+                calls++;
+                final first = body['before'] == null;
+                return {
+                  'orders': [
+                    for (int i = first ? 1 : 11; i <= (first ? 10 : 13); i++)
+                      {
+                        'id': 'id$i',
+                        'number': i,
+                        'status': 'closed',
+                        'total': 12300,
+                        'lines': [
+                          {'name': 'item$i', 'quantity': 1},
+                        ],
+                      },
+                  ],
+                  'next': first ? 'cursor' : null,
+                };
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    for (final n in [4, 8, 12, 13]) {
+      expect(find.byType(ExpansionTile), findsNWidgets(n));
+      expect(find.text('item$n × 1'), findsOneWidget);
+      if (n < 13) {
+        await t.ensureVisible(find.text('Показать ещё'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Показать ещё'));
+        await t.pumpAndSettle();
+      }
+    }
+    expect(find.text('Показать ещё'), findsNothing);
+    expect(calls, 2);
+  });
+  testWidgets(
+    'Bonus card distinguishes zero from unavailable and fits narrow phones',
+    (t) async {
+      await t.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 280,
+              child: BonusCard({
+                'number': '123456789',
+                'wallets': [
+                  {'balance': 0, 'name': 'Sellkit'},
+                  {'balance': 120.5, 'name': 'B'},
+                ],
+              }),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('0 Б'), findsOneWidget);
+      expect(find.text('120.5 Б'), findsNothing);
+      expect(find.text('120,5 Б'), findsNothing);
+      expect(t.takeException(), isNull);
+    },
+  );
+}

@@ -136,6 +136,7 @@ class _StartState extends State<Start> {
   void finish() {
     if (!mounted || !opening) return;
     setState(() => opening = false);
+    unawaited(tracker.firstPermission());
   }
 
   @override
@@ -303,6 +304,51 @@ Widget photo(String url, {int width = 650}) {
   );
 }
 
+class Quantity extends StatelessWidget {
+  const Quantity(this.line, this.save, {super.key});
+  final Line line;
+  final VoidCallback save;
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    Widget step(int delta) => IconButton(
+      style: IconButton.styleFrom(
+        minimumSize: const Size(32, 42),
+        padding: EdgeInsets.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      tooltip: delta > 0 ? 'Увеличить' : 'Уменьшить',
+      onPressed: delta > 0 && line.count >= 30
+          ? null
+          : () {
+              line.count += delta;
+              save();
+            },
+      icon: Icon(delta > 0 ? Icons.add : Icons.remove, size: 18),
+    );
+    return SizedBox(
+      height: 48,
+      child: Center(
+        child: Material(
+          color: scheme.primaryContainer,
+          borderRadius: BorderRadius.circular(14),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              step(-1),
+              Text(
+                '${line.count}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              step(1),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class Store extends StatefulWidget {
   const Store({super.key, required this.cart, required this.active});
   final Basket cart;
@@ -323,7 +369,8 @@ class _StoreState extends State<Store> {
   final focus = FocusNode();
   final parentStrip = ScrollController(), childStrip = ScrollController();
   final keys = <String, GlobalKey>{};
-  int parent = 0, child = 0, cover = 0;
+  int parent = 0, cover = 0;
+  final activeSection = ValueNotifier<int>(0);
   bool expanded = false, detail = false, allowClose = false;
   String query = '';
   int? scrollingTo;
@@ -350,6 +397,7 @@ class _StoreState extends State<Store> {
   void dispose() {
     restaurant.removeListener(refreshPoint);
     tracker.stop();
+    activeSection.dispose();
     for (final sc in scrolls) {
       sc.dispose();
     }
@@ -446,8 +494,8 @@ class _StoreState extends State<Store> {
     if (sc.position.maxScrollExtent > 0 && sc.position.extentAfter <= 1) {
       index = sections.length - 1;
     }
-    if (index != child) {
-      setState(() => child = index);
+    if (index != activeSection.value) {
+      activeSection.value = index;
       centerTab(false, index);
     }
   }
@@ -456,14 +504,14 @@ class _StoreState extends State<Store> {
     focus.unfocus();
     setState(() {
       parent = i;
-      child = 0;
+      activeSection.value = 0;
       scrollingTo = null;
     });
     centerTab(true, i);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         track();
-        centerTab(false, child);
+        centerTab(false, activeSection.value);
       }
     });
   }
@@ -472,10 +520,8 @@ class _StoreState extends State<Store> {
     expand(true);
     final sc = scrolls[parent];
     if (!sc.hasClients) return;
-    setState(() {
-      scrollingTo = i;
-      child = i;
-    });
+    scrollingTo = i;
+    activeSection.value = i;
     centerTab(false, i);
     await sc.animateTo(
       offset(i).clamp(0, sc.position.maxScrollExtent),
@@ -488,6 +534,7 @@ class _StoreState extends State<Store> {
   }
 
   void save() {
+    cart.lines.removeWhere((_, line) => line.count <= 0);
     final value = cart.encode();
     SharedPreferences.getInstance().then(
       (prefs) => prefs.setString('unagi.pilot.cart.${menu.revision}', value),
@@ -614,7 +661,17 @@ class _StoreState extends State<Store> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(child: photo(d.photo)),
+          Expanded(
+            child: photo(
+              d.photo,
+              width:
+                  (MediaQuery.sizeOf(context).width *
+                          MediaQuery.devicePixelRatioOf(context) /
+                          2)
+                      .round()
+                      .clamp(320, 720),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 9, 10, 0),
             child: Text(
@@ -647,21 +704,24 @@ class _StoreState extends State<Store> {
                     ),
                   ),
                 ),
-                IconButton.filled(
-                  style: IconButton.styleFrom(
-                    backgroundColor: const Color(0xff303034),
-                    foregroundColor: white,
-                    minimumSize: const Size.square(36),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                if (cart.lines[d.id] case final line?)
+                  Quantity(line, save)
+                else
+                  IconButton.filled(
+                    style: IconButton.styleFrom(
+                      backgroundColor: const Color(0xff303034),
+                      foregroundColor: white,
+                      minimumSize: const Size.square(36),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () => d.groups.isEmpty ? add(d, {}) : open(d),
+                    tooltip: d.groups.isEmpty ? 'Добавить' : 'Настроить',
+                    icon: Icon(
+                      d.groups.isEmpty ? Icons.add : Icons.chevron_right,
                     ),
                   ),
-                  onPressed: () => d.groups.isEmpty ? add(d, {}) : open(d),
-                  tooltip: d.groups.isEmpty ? 'Добавить' : 'Настроить',
-                  icon: Icon(
-                    d.groups.isEmpty ? Icons.add : Icons.chevron_right,
-                  ),
-                ),
               ],
             ),
           ),
@@ -694,11 +754,14 @@ class _StoreState extends State<Store> {
             height: 54,
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Text(
-                s.name,
-                style: const TextStyle(fontSize: 23),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 12),
+                child: Text(
+                  s.name,
+                  style: const TextStyle(fontSize: 23),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
           ),
@@ -784,8 +847,8 @@ class _StoreState extends State<Store> {
         ),
         Positioned(
           top: top + 8,
-          left: 114,
-          right: 66,
+          left: 96,
+          right: 96,
           height: 48,
           child: TextButton(
             onPressed: () => choosePoint(context),
@@ -832,16 +895,30 @@ class _StoreState extends State<Store> {
         ),
         Positioned(
           top: top + 8,
-          left: 16,
-          child: Image.asset(
-            'assets/unagi-logo.png',
-            width: 94,
-            height: 46,
-            fit: BoxFit.contain,
+          left: 6,
+          child: RepaintBoundary(
+            child: SizedBox(
+              width: 88,
+              height: 46,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ImageFiltered(
+                    imageFilter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
+                    child: Image.asset(
+                      'assets/unagi-logo.png',
+                      color: white,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                  Image.asset('assets/unagi-logo.png', fit: BoxFit.contain),
+                ],
+              ),
+            ),
           ),
         ),
         Positioned(
-          bottom: 40,
+          bottom: cart.lines.isEmpty ? 40 : 102,
           left: 0,
           right: 0,
           child: Row(
@@ -869,7 +946,7 @@ class _StoreState extends State<Store> {
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context),
         safe = MediaQuery.viewPaddingOf(context);
-    rowHeight = (size.width - 38) / 2 + 114;
+    rowHeight = (size.width - 10) / 2 + 114;
     final closed = !expanded && menu.covers.isNotEmpty;
     final edge = closed
         ? math.max(0.0, size.height - safe.bottom - 146)
@@ -924,7 +1001,7 @@ class _StoreState extends State<Store> {
                 left: 0,
                 right: 0,
                 top: edge,
-                bottom: 0,
+                height: size.height - safe.top,
                 child: Container(
                   decoration: BoxDecoration(
                     color: Theme.of(context).scaffoldBackgroundColor,
@@ -989,10 +1066,13 @@ class _StoreState extends State<Store> {
                                 menu.departments.map((e) => e.name).toList(),
                                 parent,
                               ),
-                              strip(
-                                false,
-                                sections.map((s) => s.name).toList(),
-                                child,
+                              ValueListenableBuilder<int>(
+                                valueListenable: activeSection,
+                                builder: (_, selected, child) => strip(
+                                  false,
+                                  sections.map((s) => s.name).toList(),
+                                  selected,
+                                ),
                               ),
                             ],
                           ],
@@ -1001,12 +1081,10 @@ class _StoreState extends State<Store> {
                       Expanded(
                         child: IgnorePointer(
                           ignoring: closed,
-                          child: Opacity(
+                          child: AnimatedOpacity(
                             opacity: closed ? 0 : 1,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                              ),
+                            duration: const Duration(milliseconds: 220),
+                            child: RepaintBoundary(
                               child: Stack(
                                 fit: StackFit.expand,
                                 children: [
@@ -1041,16 +1119,23 @@ class _StoreState extends State<Store> {
                   ),
                 ),
               if (MediaQuery.viewInsetsOf(context).bottom == 0)
-                Positioned(
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 290),
+                  curve: Curves.easeOutCubic,
                   left: 12,
                   right: 12,
-                  bottom: safe.bottom + (cart.lines.isEmpty ? 14 : 76),
+                  bottom:
+                      safe.bottom +
+                      (closed ? 156 : 0) +
+                      (cart.lines.isEmpty ? 14 : 76),
                   child: const TrackingBar(),
                 ),
               if (cart.lines.isNotEmpty &&
                   MediaQuery.viewInsetsOf(context).bottom == 0)
-                Positioned(
-                  bottom: safe.bottom + 12,
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 290),
+                  curve: Curves.easeOutCubic,
+                  bottom: safe.bottom + (closed ? 156 : 12),
                   right: 16,
                   child: FilledButton.icon(
                     onPressed: basket,

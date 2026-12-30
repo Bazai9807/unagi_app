@@ -41,7 +41,28 @@ class Tracker extends ValueNotifier<List<Json>> {
     } catch (_) {}
   }
 
-  Future<void> permission(BuildContext context, bool enabled) async {
+  bool requesting = false;
+  Future<void> firstPermission({bool login = false}) async {
+    await ready;
+    final prefs = await SharedPreferences.getInstance();
+    final key = login ? 'unagi.notify.login' : 'unagi.notify.start';
+    if (requesting ||
+        prefs.getBool(key) == true ||
+        prefs.getBool('unagi.notify.disabled') == true) {
+      return;
+    }
+    requesting = true;
+    try {
+      await permission(null, true);
+      await prefs.setBool(key, true);
+    } on PlatformException {
+      /* Retry when the app returns to the foreground. */
+    } finally {
+      requesting = false;
+    }
+  }
+
+  Future<void> permission(BuildContext? context, bool enabled) async {
     await ready;
     final granted = !enabled
         ? false
@@ -66,7 +87,13 @@ class Tracker extends ValueNotifier<List<Json>> {
       'unagi.notify',
       granted,
     );
-    if (context.mounted) {
+    if (context != null) {
+      await (await SharedPreferences.getInstance()).setBool(
+        'unagi.notify.disabled',
+        !enabled,
+      );
+    }
+    if (context != null && context.mounted) {
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -87,9 +114,8 @@ class Tracker extends ValueNotifier<List<Json>> {
   Future<void> clear() async {
     bearer = null;
     value = [];
-    allowed = false;
     await vault.delete(key: 'session');
-    await (await SharedPreferences.getInstance()).remove('unagi.notify');
+
     try {
       if (android) await service.invokeMethod('stop');
       await plugin.cancelAll();
@@ -267,7 +293,8 @@ class _TrackingBarState extends State<TrackingBar> {
 }
 
 class History extends StatefulWidget {
-  const History({super.key});
+  const History({super.key, this.fetch = api});
+  final Future<Json> Function(String, Json) fetch;
   @override
   State<History> createState() => _HistoryState();
 }
@@ -275,6 +302,7 @@ class History extends StatefulWidget {
 class _HistoryState extends State<History> {
   List<Json> rows = [];
   String? next;
+  int limit = 4;
   bool busy = false;
   String error = '';
   @override
@@ -285,6 +313,10 @@ class _HistoryState extends State<History> {
 
   Future<void> load({bool more = false, String? cancel}) async {
     if (busy) return;
+    if (more && rows.length >= limit + 4) {
+      setState(() => limit += 4);
+      return;
+    }
     setState(() {
       busy = true;
       error = '';
@@ -294,11 +326,12 @@ class _HistoryState extends State<History> {
         await api('orders/cancel', {'id': cancel});
         unawaited(tracker.refresh());
       }
-      final result = await api('orders/history', {
+      final result = await widget.fetch('orders/history', {
         'before': more ? next : null,
       });
       rows = [if (more) ...rows, ...List<Json>.from(result['orders'])];
       next = result['next'];
+      limit = more ? limit + 4 : 4;
     } catch (e) {
       error = message(e);
     } finally {
@@ -328,9 +361,10 @@ class _HistoryState extends State<History> {
         Text(error)
       else if (rows.isEmpty && !busy)
         const Text('Заказов пока нет'),
-      for (final o in rows)
+      for (final o in rows.take(limit))
         Card(
           child: ExpansionTile(
+            initiallyExpanded: true,
             key: ValueKey(o['id']),
             title: Text('№ ${o['number'] ?? '—'} · ${price(o['total'])}'),
             subtitle: Text(
@@ -379,9 +413,17 @@ class _HistoryState extends State<History> {
             ],
           ),
         ),
-      if (next != null)
+      if (next != null || limit < rows.length)
         TextButton(
-          onPressed: busy ? null : () => load(more: true),
+          onPressed: busy
+              ? null
+              : () {
+                  if (next == null) {
+                    setState(() => limit += 4);
+                  } else {
+                    load(more: true);
+                  }
+                },
           child: const Text('Показать ещё'),
         ),
     ],

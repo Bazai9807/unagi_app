@@ -7,6 +7,23 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) return
+        val screen = window.decorView.display ?: return
+        val current = screen.mode
+        val best = screen.supportedModes.filter {
+            it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight &&
+                it.refreshRate <= 120.5f
+        }.maxByOrNull { it.refreshRate } ?: return
+        if (best.refreshRate < current.refreshRate) return
+        val params = window.attributes
+        if (params.preferredRefreshRate != best.refreshRate) {
+            params.preferredRefreshRate = best.refreshRate
+            window.attributes = params
+        }
+    }
+
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         MethodChannel(engine.dartExecutor.binaryMessenger, "unagi/orders").setMethodCallHandler { call, result ->

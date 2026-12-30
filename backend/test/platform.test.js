@@ -8,7 +8,15 @@ import { seed } from '../src/seed.js';
 import { id,passwordHash,seal,unseal,totp,verifyTotp } from '../src/security.js';
 import { maxBonus,csvCell } from '../src/domain.js';
 import { tbankToken,verifyTbank } from '../src/providers.js';
-import { iikoCardNumber } from '../src/auth.js';
+import { iikoCardNumber,iikoBonusWallets } from '../src/auth.js';
+test('iiko bonus card uses Sellkit only, distinguishing zero and missing balance',()=>{
+  assert.deepEqual(iikoBonusWallets({customer:{walletBalances:[
+    {type:0,name:'Sellkit',balance:500},{type:4,balance:1000},{type:1,name:' SellKit ',balance:0,id:'secret'},
+    {type:1,name:'B',balance:54.5},{type:1,balance:null}
+  ]}}),[{name:'Sellkit',balance:0}]);
+  assert.deepEqual(iikoBonusWallets({walletBalances:[{type:1,name:'Other',balance:150}]}),[]);
+  assert.deepEqual(iikoBonusWallets({}),[]);
+});
 import { generateInvoice,queueReminders } from '../src/billing.js';
 
 let db,app,platform,owner,operator,other;

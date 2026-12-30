@@ -135,6 +135,7 @@ class _AccountState extends State<Account> {
     challenge = null;
     await vault.write(key: 'session', value: result['token']);
     bearer = result['token'];
+    unawaited(tracker.firstPermission(login: true));
     unawaited(tracker.refresh());
     await load();
   });
@@ -224,40 +225,7 @@ class _AccountState extends State<Account> {
                     : preferences(context),
               ),
             ),
-            if (card?['available'] == true)
-              Card(
-                color: white,
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    children: [
-                      const Text(
-                        'Бонусная карта',
-                        style: TextStyle(
-                          color: Colors.black,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      BarcodeWidget(
-                        barcode: Barcode.code128(),
-                        data: card!['number'].toString(),
-                        height: 54,
-                        width: 260,
-                        drawText: false,
-                        errorBuilder: (_, e) => const SizedBox.shrink(),
-                      ),
-                      Text(
-                        card!['number'].toString(),
-                        style: const TextStyle(
-                          color: Colors.black,
-                          letterSpacing: 2,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+            if (card?['available'] == true) BonusCard(card!),
             const SizedBox(height: 16),
             if (widget.menu != null) stories(widget.menu!),
             if (guest != null)
@@ -376,13 +344,13 @@ class _AccountState extends State<Account> {
         .where((s) => s.items.any((d) => d.photo.isNotEmpty))
         .take(8);
     return SizedBox(
-      height: 128,
+      height: 216,
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
           for (final section in rows)
             SizedBox(
-              width: 96,
+              width: 178,
               child: InkWell(
                 onTap: () => Navigator.pop(context, section),
                 child: Column(
@@ -390,12 +358,12 @@ class _AccountState extends State<Account> {
                     ClipRRect(
                       borderRadius: BorderRadius.circular(20),
                       child: SizedBox.square(
-                        dimension: 82,
+                        dimension: 164,
                         child: photo(
                           section.items
                               .firstWhere((d) => d.photo.isNotEmpty)
                               .photo,
-                          width: 200,
+                          width: 480,
                         ),
                       ),
                     ),
@@ -405,7 +373,7 @@ class _AccountState extends State<Account> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 12, height: 1.1),
+                      style: const TextStyle(fontSize: 14, height: 1.15),
                     ),
                   ],
                 ),
@@ -516,6 +484,159 @@ class _AccountState extends State<Account> {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class BonusCard extends StatelessWidget {
+  const BonusCard(this.data, {super.key});
+  final Json data;
+  String display(num n) => n
+      .toStringAsFixed(2)
+      .replaceFirst(RegExp(r'\.?0+$'), '')
+      .replaceAll('.', ',');
+  @override
+  Widget build(BuildContext context) {
+    final wallets = List<Json>.from(data['wallets'] ?? [])
+        .where(
+          (w) =>
+              w['balance'] is num &&
+              w['name']?.toString().trim().toLowerCase() == 'sellkit',
+        )
+        .take(1)
+        .toList();
+    return Container(
+      margin: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xff3a393b), Color(0xff181819), Color(0xff392112)],
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Colors.black26,
+            offset: Offset(0, 6),
+            blurRadius: 12,
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            right: -88,
+            top: -118,
+            child: Container(
+              width: 270,
+              height: 270,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(width: 35, color: const Color(0x33ff7011)),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'UNAGI',
+                            style: TextStyle(
+                              color: white,
+                              fontSize: 21,
+                              letterSpacing: 2,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          Text(
+                            'Бонусная карта',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          if (wallets.isEmpty)
+                            const Text(
+                              'Баланс недоступен',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(color: white, fontSize: 13),
+                            ),
+                          for (final w in wallets) ...[
+                            Text(
+                              '${display(w['balance'])} Б',
+                              textAlign: TextAlign.end,
+                              style: const TextStyle(
+                                color: Color(0xffffad6c),
+                                fontWeight: FontWeight.w700,
+                                fontSize: 21,
+                                height: 1.05,
+                              ),
+                            ),
+                            Text(
+                              'Бонусы',
+                              textAlign: TextAlign.end,
+                              style: const TextStyle(
+                                color: white,
+                                fontSize: 11,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: white,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+                  child: Column(
+                    children: [
+                      BarcodeWidget(
+                        barcode: Barcode.code128(),
+                        data: data['number'].toString(),
+                        height: 51,
+                        drawText: false,
+                        errorBuilder: (_, e) => const SizedBox.shrink(),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        data['number'].toString(),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Colors.black,
+                          letterSpacing: 2,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

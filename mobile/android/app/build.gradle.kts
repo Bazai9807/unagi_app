@@ -44,6 +44,11 @@ android {
     }
     buildTypes {
         debug { manifestPlaceholders["appLabel"] = "UNAGI Flutter" }
+        maybeCreate("profile").apply {
+            manifestPlaceholders["appLabel"] = "UNAGI Flutter"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("debug","release")
+        }
         release {
             signingConfig = signingConfigs.findByName("playUpload")
         }
@@ -51,6 +56,7 @@ android {
 }
 androidComponents {
     onVariants(selector().withBuildType("debug")) { it.applicationId.set("ru.unagi.unagi_pilot") }
+    onVariants(selector().withBuildType("profile")) { it.applicationId.set("ru.unagi.unagi_pilot") }
 }
 
 kotlin {

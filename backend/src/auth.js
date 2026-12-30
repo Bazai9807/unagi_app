@@ -24,6 +24,13 @@ export function iikoCardNumber(info){
   const card=cards.find(item=>typeof item?.number==='string'&&/^[A-Za-z0-9-]{5,64}$/.test(item.number));
   return card?.number??null;
 }
+export function iikoBonusWallets(info){
+  const wallets=info?.walletBalances??info?.customer?.walletBalances;
+  if(!Array.isArray(wallets))return [];
+  const sellkit=wallets.find(w=>w?.type===1&&typeof w.name==='string'&&
+    w.name.trim().toLowerCase()==='sellkit'&&Number.isFinite(w.balance));
+  return sellkit?[{name:'Sellkit',balance:sellkit.balance}]:[];
+}
 export function registerAuth(app,db,config){
   app.decorate('admin',async request=>{
     const raw=request.cookies.unagi_session;need(raw,401,'Войдите в кабинет');
@@ -97,7 +104,7 @@ export function registerAuth(app,db,config){
     }
     return session;
   });
-  app.get('/api/public/:tenant/auth/card',{preHandler:app.customer},async req=>{
+  app.get('/api/public/:tenant/auth/card',{preHandler:app.customer},async(req,reply)=>{
     await throttle(db,'card:'+req.customer.customer_id,30,3600);
     const guest=await one(db,'SELECT phone_encrypted FROM customers WHERE tenant_id=$1 AND id=$2',[req.params.tenant,req.customer.customer_id]);
     need(guest,404,'Профиль не найден');
@@ -111,7 +118,8 @@ export function registerAuth(app,db,config){
         organizationId:points[0].data.organizationId,type:'phone',phone:unseal(guest.phone_encrypted,config.key),
       },unseal(integration.data.secret,config.key));
       const number=iikoCardNumber(info);
-      return number?{available:true,number}:{available:false,reason:'no_card'};
+      reply.header('Cache-Control','private, no-store');
+      return number?{available:true,number,wallets:iikoBonusWallets(info)}:{available:false,reason:'no_card'};
     }catch(error){
       console.warn('iiko loyalty card lookup unavailable',req.params.tenant,error?.code||'provider');
       return {available:false,reason:'unavailable'};
