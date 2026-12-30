@@ -2,4 +2,5 @@
     <color name="icon_sun">#ff811e</color>
     <color name="icon_night">#24212c</color>
     <color name="icon_rose">#ffbfd1</color>
+    <color name="roll_background">#ffb176</color>
 </resources>

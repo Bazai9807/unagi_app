@@ -4,7 +4,7 @@ import {one} from './db.js';
 import {need,hash,keyedHash} from './security.js';
 import {audit} from './audit.js';
 
-const icon=z.enum(['default','sun','night','rose']);
+const icon=z.enum(['default','sun','night','rose','roll01','roll02','roll03','roll04','roll05','roll06','roll07','roll08','roll09','roll10','roll11','roll12']);
 const policy=z.object({
  revision:z.number().int().nonnegative(),
  rules:z.array(z.object({days:z.number().int().min(1).max(365),icon}).strict()).max(12),

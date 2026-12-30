@@ -9,3 +9,5 @@
 .icon-rule label{min-width:130px;display:grid;gap:6px}
 .icon-settings #draft{margin-top:16px}
 .icon-settings #draft img{border-radius:20px;vertical-align:middle}
+
+.icon-sample.sample-default img,.icon-sample[class*="sample-roll"] img{width:100%;border-radius:inherit}

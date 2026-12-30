@@ -24,6 +24,9 @@ test('icon policies, scoped key, priority, uploads and logout',async t=>{
  const get=url=>app.inject({url,headers:{'x-icon-key':key}});
  assert.equal((await get(auth+'/refresh')).json().override,'night');
  assert.equal((await get(auth.replace('unagi','other')+'/refresh')).statusCode,401);
+ const emotions=Array.from({length:12},(_,i)=>({days:i+1,icon:'roll'+String(i+1).padStart(2,'0')}));
+ assert.equal((await post(path,{revision:1,manual:[],rules:emotions})).statusCode,200);
+ assert.deepEqual((await get(auth+'/refresh')).json(),{rules:emotions,override:null});
  const image=(await sharp({create:{width:1024,height:1024,channels:3,background:'white'}}).png().toBuffer()).toString('base64');
  assert.equal((await post(path+'/artwork',{image})).statusCode,200);
  assert.equal((await get(path+'/artwork')).headers['content-type'],'image/png');

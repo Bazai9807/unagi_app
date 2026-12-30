@@ -14,7 +14,7 @@ import javax.net.ssl.HttpsURLConnection
 
 object LauncherIcons {
     const val JOB = 8211
-    private val names = listOf("default", "sun", "night", "rose")
+    private val names = listOf("default", "sun", "night", "rose") + (1..12).map { "roll" + it.toString().padStart(2, '0') }
     private fun prefs(c: Context) = c.getSharedPreferences("launcher", Context.MODE_PRIVATE)
     fun allowed(c: Context) = prefs(c).getBoolean("allow", c.packageName == "ru.unagi.unagi_pilot")
 
