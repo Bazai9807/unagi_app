@@ -270,6 +270,12 @@ void main() {
     );
     await tester.tap(find.text('Доставка'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('OpenStreetMap'), findsNothing);
+    await tester.tap(find.byTooltip('Источник адресов'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('OpenStreetMap'), findsOneWidget);
+    await tester.tap(find.text('Закрыть'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'Лес');
     await tester.pumpAndSettle();
     final dropdown = find.descendant(

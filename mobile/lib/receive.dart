@@ -841,10 +841,6 @@ class _ReceiveState extends State<Receive> {
                                     onChanged: (v) => flat = v,
                                   ),
                                 ),
-                              const Text(
-                                '© Участники OpenStreetMap · ODbL 1.0',
-                                style: TextStyle(fontSize: 11),
-                              ),
                             ],
                           ),
                           const SizedBox(height: 10),
@@ -1297,6 +1293,38 @@ class _SuggestionsState extends State<Suggestions> {
             prefixIcon: Icon(
               widget.title == 'Дом' ? Icons.home_outlined : Icons.search,
             ),
+            suffixIcon: widget.title == 'Город и улица'
+                ? IconButton(
+                    tooltip: 'Источник адресов',
+                    icon: const Icon(Icons.info_outline, size: 19),
+                    onPressed: () {
+                      focus.unfocus();
+                      showDialog<void>(
+                        context: context,
+                        builder: (dialog) => AlertDialog(
+                          title: const Text('Источник адресов'),
+                          content: const Text(
+                            '© Участники OpenStreetMap · ODbL 1.0',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => launchUrl(
+                                Uri.parse(
+                                  'https://www.openstreetmap.org/copyright',
+                                ),
+                              ),
+                              child: const Text('Условия использования'),
+                            ),
+                            TextButton(
+                              onPressed: () => Navigator.pop(dialog),
+                              child: const Text('Закрыть'),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  )
+                : null,
           ),
           onTap: () => setState(() => typing = true),
           onChanged: (_) {
