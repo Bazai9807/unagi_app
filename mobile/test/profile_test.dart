@@ -6,7 +6,7 @@ import 'package:unagi_pilot/catalog.dart';
 import 'catalog_test.dart' show sample;
 
 void main() {
-  test('Vertical menu coasts less without changing launch speed', () {
+  test('Vertical menu coasts half as far as build 207 at the same speed', () {
     final metrics = FixedScrollMetrics(
       minScrollExtent: 0,
       maxScrollExtent: 20000,
@@ -16,10 +16,11 @@ void main() {
       devicePixelRatio: 3,
     );
     for (final speed in [-3000.0, 1000.0, 4000.0]) {
-      final old = const ClampingScrollPhysics().createBallisticSimulation(
-        metrics,
-        speed,
-      )!;
+      final old = ClampingScrollSimulation(
+        position: metrics.pixels,
+        velocity: speed,
+        friction: 0.024,
+      );
       final current = const MenuScrollPhysics().createBallisticSimulation(
         metrics,
         speed,
@@ -27,7 +28,7 @@ void main() {
       expect(current.dx(0), closeTo(old.dx(0), 0.01));
       expect(
         (current.x(10) - metrics.pixels) / (old.x(10) - metrics.pixels),
-        closeTo(0.71, 0.01),
+        closeTo(0.5, 0.001),
       );
     }
   });

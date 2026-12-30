@@ -366,7 +366,8 @@ class MenuScrollPhysics extends ClampingScrollPhysics {
     return ClampingScrollSimulation(
       position: fling.position,
       velocity: fling.velocity,
-      friction: 0.024,
+      // Half the coast distance of build 207 at the same release velocity.
+      friction: 0.061528,
       tolerance: fling.tolerance,
     );
   }
