@@ -14,7 +14,7 @@ class _ReceiveState extends State<Receive> {
   Future<Json>? addresses;
   Future<Json>? delivery;
   late final Future<Json> config = widget.load('config');
-  String? branch;
+  String? branch = restaurant.pickup;
   String flat = '', comment = '', notice = '';
   int cutlery = 1;
   bool working = false, pending = false;
@@ -76,6 +76,9 @@ class _ReceiveState extends State<Receive> {
         final place = (cfg['branches'] as List).firstWhere(
           (b) => b['id'] == target,
         );
+        if (pickup == true && !available(place, 'pickup')) {
+          throw Problem('Выберите доступную точку самовывоза.');
+        }
         summary = pickup == true
             ? 'Самовывоз · ${place['address']}'
             : '${street![0]}, ${house![0]} ${flat.isEmpty ? '' : 'кв. $flat'}';
@@ -205,7 +208,7 @@ class _ReceiveState extends State<Receive> {
                       return Column(
                         children: [
                           for (final b in snapshot.requireData['branches'])
-                            if (b['modes']?['pickup'] == true)
+                            if (available(b, 'pickup'))
                               ListTile(
                                 contentPadding: EdgeInsets.zero,
                                 title: Text(b['name']),
@@ -215,7 +218,10 @@ class _ReceiveState extends State<Receive> {
                                       ? Icons.check_circle
                                       : Icons.circle_outlined,
                                 ),
-                                onTap: () => setState(() => branch = b['id']),
+                                onTap: () {
+                                  setState(() => branch = b['id']);
+                                  restaurant.select(b['id']);
+                                },
                               ),
                         ],
                       );

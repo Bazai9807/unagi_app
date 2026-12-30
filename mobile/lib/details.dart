@@ -262,7 +262,10 @@ class _DetailsState extends State<Details> {
         nutrition?[k] is num ? (nutrition[k] * 100).toStringAsFixed(1) : '—';
     return Theme(
       data: ThemeData.dark().copyWith(
-        colorScheme: const ColorScheme.dark(primary: orange, onPrimary: white),
+        colorScheme: ColorScheme.dark(
+          primary: Theme.of(context).colorScheme.primary,
+          onPrimary: Theme.of(context).colorScheme.onPrimary,
+        ),
       ),
       child: Scaffold(
         body: GestureDetector(
@@ -408,7 +411,31 @@ class _CartSheetState extends State<CartSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Корзина', style: Theme.of(context).textTheme.headlineMedium),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Корзина',
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+              ),
+              TextButton(
+                onPressed: () async {
+                  if (await confirmAction(
+                        context,
+                        'Очистить корзину?',
+                        'Очистить',
+                      ) &&
+                      context.mounted) {
+                    cart.lines.clear();
+                    widget.save();
+                    Navigator.pop(context);
+                  }
+                },
+                child: const Text('Очистить'),
+              ),
+            ],
+          ),
           const SizedBox(height: 10),
           Flexible(
             child: ListView(

@@ -16,13 +16,15 @@ Future<void> external(BuildContext context, Uri uri) async {
 }
 
 class Account extends StatefulWidget {
-  const Account({super.key});
+  const Account({super.key, this.menu});
+  final Catalog? menu;
   @override
   State<Account> createState() => _AccountState();
 }
 
 class _AccountState extends State<Account> {
   Json? guest, challenge, card;
+  bool login = false;
   Json methods = {};
   String first = '', last = '', phone = '', code = '', error = '';
   bool busy = false;
@@ -181,7 +183,17 @@ class _AccountState extends State<Account> {
   Widget build(BuildContext context) {
     final c = challenge;
     return Scaffold(
-      appBar: AppBar(title: const Text('Профиль')),
+      appBar: AppBar(
+        centerTitle: true,
+        title: const Text('Профиль'),
+        actions: [
+          IconButton(
+            tooltip: 'Контакты ресторана',
+            onPressed: () => contacts(context),
+            icon: const Icon(Icons.chat_bubble_outline),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(18),
         children: [
@@ -194,17 +206,22 @@ class _AccountState extends State<Account> {
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
-          if (guest != null) ...[
+          if (guest != null || widget.menu != null && !login) ...[
             Card(
-              color: orange,
+              color: Theme.of(context).colorScheme.primary,
               child: ListTile(
-                textColor: white,
-                iconColor: white,
+                textColor: Theme.of(context).colorScheme.onPrimary,
+                iconColor: Theme.of(context).colorScheme.onPrimary,
+                leading: const Icon(Icons.person_outline, size: 32),
                 contentPadding: const EdgeInsets.all(16),
-                title: Text(guest!['fullName'] ?? 'Мой аккаунт'),
-                subtitle: Text(guest!['phone']),
+                title: Text(
+                  guest == null ? 'Войти' : guest!['fullName'] ?? 'Мой аккаунт',
+                ),
+                subtitle: Text(guest?['phone'] ?? 'По номеру телефона'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => preferences(context),
+                onTap: () => guest == null
+                    ? setState(() => login = true)
+                    : preferences(context),
               ),
             ),
             if (card?['available'] == true)
@@ -242,7 +259,32 @@ class _AccountState extends State<Account> {
                 ),
               ),
             const SizedBox(height: 16),
-            const History(),
+            if (widget.menu != null) stories(widget.menu!),
+            if (guest != null)
+              const History()
+            else ...[
+              ListTile(
+                leading: const Icon(Icons.settings_outlined),
+                title: const Text('Мой аккаунт'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => preferences(context),
+              ),
+              const SizedBox(height: 34),
+              const Icon(Icons.history, size: 54),
+              const SizedBox(height: 12),
+              const Text(
+                'Здесь будет твоя история заказов',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 18),
+              FilledButton(
+                onPressed: () => Navigator.pop(
+                  context,
+                  widget.menu!.departments.first.sections.first,
+                ),
+                child: const Text('Сделать заказ'),
+              ),
+            ],
           ] else ...[
             if (c == null) ...[
               field('Имя', first, (v) => first = v),
@@ -328,6 +370,52 @@ class _AccountState extends State<Account> {
     );
   }
 
+  Widget stories(Catalog menu) {
+    final rows = menu.departments
+        .expand((d) => d.sections)
+        .where((s) => s.items.any((d) => d.photo.isNotEmpty))
+        .take(8);
+    return SizedBox(
+      height: 128,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          for (final section in rows)
+            SizedBox(
+              width: 96,
+              child: InkWell(
+                onTap: () => Navigator.pop(context, section),
+                child: Column(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: SizedBox.square(
+                        dimension: 82,
+                        child: photo(
+                          section.items
+                              .firstWhere((d) => d.photo.isNotEmpty)
+                              .photo,
+                          width: 200,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      section.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 12, height: 1.1),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Future<void> preferences(BuildContext context) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -345,8 +433,9 @@ class _AccountState extends State<Account> {
             ValueListenableBuilder<String>(
               valueListenable: appearance,
               builder: (_, v, child) => SegmentedButton<String>(
+                showSelectedIcon: false,
                 segments: const [
-                  ButtonSegment(value: 'system', label: Text('Авто')),
+                  ButtonSegment(value: 'auto', label: Text('Авто')),
                   ButtonSegment(value: 'light', label: Text('Светлая')),
                   ButtonSegment(value: 'dark', label: Text('Тёмная')),
                 ],
@@ -360,12 +449,46 @@ class _AccountState extends State<Account> {
                 },
               ),
             ),
-            if (guest != null)
-              ListTile(
-                leading: const Icon(Icons.notifications_outlined),
-                title: const Text('Разрешить уведомления о заказах'),
-                onTap: () => tracker.permission(ctx),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                'В режиме «Авто» светлая тема включается на восходе, тёмная — на закате во Владикавказе.',
               ),
+            ),
+            if (guest != null)
+              SwitchListTile(
+                title: const Text('Уведомления о заказах'),
+                value: tracker.allowed,
+                onChanged: (enabled) => tracker.permission(ctx, enabled),
+              ),
+            ListTile(
+              leading: const Icon(Icons.delivery_dining),
+              title: const Text('Доставка и самовывоз'),
+              onTap: () => information(
+                ctx,
+                'Доставка и самовывоз',
+                'Способ получения выбирается в корзине. Для доставки укажите улицу и дом. Мы проверим зону и покажем стоимость с учётом скидок до отправки заказа. Для самовывоза выберите удобный ресторан.',
+              ),
+            ),
+            if (defaultTargetPlatform == TargetPlatform.android)
+              const UpdateTile(),
+            FutureBuilder(
+              future: PackageInfo.fromPlatform(),
+              builder: (_, snapshot) => ListTile(
+                leading: const Icon(Icons.info_outline),
+                title: const Text('О приложении'),
+                subtitle: snapshot.hasData
+                    ? Text(
+                        'Unagi Rolls · ${snapshot.data!.version} (${snapshot.data!.buildNumber})',
+                      )
+                    : null,
+                onTap: () => information(
+                  ctx,
+                  'Unagi Rolls',
+                  'Выбирайте блюда, оформляйте доставку или самовывоз. Следить за статусом и просматривать прошлые заказы можно в профиле.',
+                ),
+              ),
+            ),
             for (final e in {
               'privacy': 'Конфиденциальность',
               'account-deletion': 'Запросить удаление аккаунта',

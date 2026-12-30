@@ -41,21 +41,26 @@ class Tracker extends ValueNotifier<List<Json>> {
     } catch (_) {}
   }
 
-  Future<void> permission(BuildContext context) async {
+  Future<void> permission(BuildContext context, bool enabled) async {
     await ready;
-    final granted =
-        await plugin
-            .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin
-            >()
-            ?.requestNotificationsPermission() ??
-        await plugin
-            .resolvePlatformSpecificImplementation<
-              IOSFlutterLocalNotificationsPlugin
-            >()
-            ?.requestPermissions(alert: true, badge: true, sound: true) ??
-        false;
+    final granted = !enabled
+        ? false
+        : await plugin
+                  .resolvePlatformSpecificImplementation<
+                    AndroidFlutterLocalNotificationsPlugin
+                  >()
+                  ?.requestNotificationsPermission() ??
+              await plugin
+                  .resolvePlatformSpecificImplementation<
+                    IOSFlutterLocalNotificationsPlugin
+                  >()
+                  ?.requestPermissions(alert: true, badge: true, sound: true) ??
+              false;
     allowed = granted;
+    if (!enabled) {
+      if (android) await service.invokeMethod('stop');
+      await plugin.cancelAll();
+    }
     if (granted) unawaited(refresh());
     await (await SharedPreferences.getInstance()).setBool(
       'unagi.notify',
@@ -70,7 +75,9 @@ class Tracker extends ValueNotifier<List<Json>> {
                 ? android
                       ? 'Уведомления о заказах включены'
                       : 'Уведомления включены при работе приложения'
-                : 'Проверьте разрешение в настройках телефона',
+                : enabled
+                ? 'Проверьте разрешение в настройках телефона'
+                : 'Уведомления отключены',
           ),
         ),
       );

@@ -1,3 +1,5 @@
+import 'package:in_app_update/in_app_update.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
 import 'dart:convert';
@@ -20,6 +22,7 @@ part 'details.dart';
 part 'account.dart';
 part 'orders.dart';
 part 'receive.dart';
+part 'settings.dart';
 
 const orange = Color(0xffc94d00);
 const muted = Color(0xff93959b);
@@ -31,53 +34,76 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-  appearance.value =
-      (await SharedPreferences.getInstance()).getString('unagi.theme') ??
-      'system';
+  final prefs = await SharedPreferences.getInstance();
+  restaurant.restore(prefs);
+  final saved = prefs.getString('unagi.theme');
+  appearance.value = ['light', 'dark'].contains(saved) ? saved! : 'auto';
   runApp(const Unagi());
 }
 
-final appearance = ValueNotifier("system");
+final appearance = ValueNotifier('auto');
 
-class Unagi extends StatelessWidget {
+class Unagi extends StatefulWidget {
   const Unagi({super.key});
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<String>(
-    valueListenable: appearance,
-    builder: (_, mode, child) => MaterialApp(
-      themeMode: ThemeMode.values.firstWhere(
-        (v) => v.name == mode,
-        orElse: () => ThemeMode.system,
-      ),
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: orange, primary: orange),
-        bottomSheetTheme: const BottomSheetThemeData(showDragHandle: true),
-      ),
+  State<Unagi> createState() => _UnagiState();
+}
+
+class _UnagiState extends State<Unagi> with WidgetsBindingObserver {
+  late final Timer clock;
+  ThemeMode sun = daylight(DateTime.now());
+  late final changes = Listenable.merge([restaurant, appearance]);
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(restaurant.refresh());
+    clock = Timer.periodic(const Duration(minutes: 1), (t) {
+      tick();
+      if (t.tick % 5 == 0 &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        restaurant.refresh();
+      }
+    });
+  }
+
+  void tick() {
+    final next = daylight(DateTime.now());
+    if (next != sun) setState(() => sun = next);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      tick();
+      restaurant.refresh();
+      tracker.refresh();
+    }
+  }
+
+  @override
+  void dispose() {
+    clock.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: changes,
+    builder: (_, child) => MaterialApp(
       title: 'UNAGI',
       debugShowCheckedModeBanner: false,
       locale: const Locale('ru'),
       supportedLocales: const [Locale('ru')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      darkTheme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: dark,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: orange,
-          brightness: Brightness.dark,
-          primary: orange,
-        ),
-        filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-            backgroundColor: orange,
-            foregroundColor: white,
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 17),
-          ),
-        ),
-        bottomSheetTheme: const BottomSheetThemeData(
-          backgroundColor: dark,
-          showDragHandle: true,
-        ),
-      ),
+      themeMode: switch (appearance.value) {
+        'dark' => ThemeMode.dark,
+        'light' => ThemeMode.light,
+        _ => sun,
+      },
+      theme: restaurant.theme(false),
+      darkTheme: restaurant.theme(true),
       home: const Start(),
     ),
   );
@@ -308,6 +334,8 @@ class _StoreState extends State<Store> {
   void initState() {
     super.initState();
     tracker.start();
+    restaurant.addListener(refreshPoint);
+    if (widget.active) checkOnLaunch();
     for (final (i, sc) in scrolls.indexed) {
       sc.addListener(() {
         if (i == parent) track();
@@ -320,6 +348,7 @@ class _StoreState extends State<Store> {
 
   @override
   void dispose() {
+    restaurant.removeListener(refreshPoint);
     tracker.stop();
     for (final sc in scrolls) {
       sc.dispose();
@@ -331,6 +360,53 @@ class _StoreState extends State<Store> {
     parentStrip.dispose();
     childStrip.dispose();
     super.dispose();
+  }
+
+  void refreshPoint() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(Store oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.active && widget.active) checkOnLaunch();
+  }
+
+  Future<void> checkOnLaunch() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final p = await PackageInfo.fromPlatform();
+      if (p.installerStore != 'com.android.vending' ||
+          p.packageName != 'ru.unagi.mobile.preview') {
+        return;
+      }
+      final info = await InAppUpdate.checkForUpdate();
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (info.updateAvailability ==
+          UpdateAvailability.developerTriggeredUpdateInProgress) {
+        await InAppUpdate.performImmediateUpdate();
+      } else if (info.updateAvailability ==
+          UpdateAvailability.updateAvailable) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Доступно обновление Unagi Rolls'),
+            action: SnackBarAction(
+              label: 'Подробнее',
+              onPressed: () {
+                if (mounted) {
+                  showModalBottomSheet<void>(
+                    context: context,
+                    builder: (_) => const SafeArea(child: UpdateTile()),
+                  );
+                }
+              },
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      /* Offline startup must not block menu navigation. */
+    }
   }
 
   void expand(bool value) {
@@ -444,6 +520,25 @@ class _StoreState extends State<Store> {
     if (picks != null) add(dish, picks);
   }
 
+  Future<void> showProfile() async {
+    setState(() => detail = true);
+    final section = await Navigator.push<Section>(
+      context,
+      CupertinoPageRoute(builder: (_) => Account(menu: menu)),
+    );
+    if (!mounted) return;
+    setState(() => detail = false);
+    if (section == null) return;
+    final index = menu.departments.indexWhere(
+      (d) => d.sections.contains(section),
+    );
+    if (index < 0) return;
+    expand(true);
+    pages.jumpToPage(index);
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted && parent == index) await jump(sections.indexOf(section));
+  }
+
   Future<void> basket() async {
     focus.unfocus();
     await showModalBottomSheet<void>(
@@ -493,9 +588,9 @@ class _StoreState extends State<Store> {
                           (top ? 18.0 : 14.0) * (i == selected ? 1.18 : 1),
                       color: selected == i
                           ? (top
-                                ? orange
+                                ? Theme.of(context).colorScheme.primary
                                 : Theme.of(context).colorScheme.onSurface)
-                          : muted,
+                          : Theme.of(context).colorScheme.onSurfaceVariant,
                       fontWeight: i == selected
                           ? FontWeight.w700
                           : FontWeight.w400,
@@ -511,7 +606,7 @@ class _StoreState extends State<Store> {
   }
 
   Widget card(Dish d) => Material(
-    color: Theme.of(context).brightness == Brightness.dark ? tile : white,
+    color: Theme.of(context).colorScheme.surfaceContainerLow,
     clipBehavior: Clip.antiAlias,
     borderRadius: BorderRadius.circular(22),
     child: InkWell(
@@ -539,7 +634,13 @@ class _StoreState extends State<Store> {
                     alignment: Alignment.centerLeft,
                     child: Text(
                       price(d.data['priceMinor']),
-                      style: const TextStyle(
+                      style: TextStyle(
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? white
+                            : restaurant.color(
+                                'price',
+                                Theme.of(context).colorScheme.onSurface,
+                              ),
                         fontSize: 17,
                         fontWeight: FontWeight.w600,
                       ),
@@ -683,10 +784,49 @@ class _StoreState extends State<Store> {
         ),
         Positioned(
           top: top + 8,
+          left: 114,
+          right: 66,
+          height: 48,
+          child: TextButton(
+            onPressed: () => choosePoint(context),
+            style: TextButton.styleFrom(
+              foregroundColor: white,
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.near_me, size: 14, color: white),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    restaurant.current == null
+                        ? 'Выбрать точку'
+                        : branchLabel(restaurant.current!),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      height: 1.13,
+                      shadows: [Shadow(color: Colors.black, blurRadius: 6)],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Positioned(
+          top: top + 8,
           right: 16,
           child: IconButton.filledTonal(
             tooltip: "Профиль",
-            onPressed: () => profile(context),
+            style: IconButton.styleFrom(
+              backgroundColor: Colors.black38,
+              foregroundColor: white,
+            ),
+            onPressed: showProfile,
             icon: const Icon(Icons.person_outline),
           ),
         ),
