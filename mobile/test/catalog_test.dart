@@ -241,8 +241,10 @@ void main() {
                 'Город, Лесная',
                 [
                   ['5', 'abcdef1234567890'],
+                  ['5А', 'abcdef1234567891'],
                 ],
               ],
+              ['Город, Лесной проезд', []],
             ],
           };
     await tester.pumpWidget(
@@ -254,16 +256,23 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'Лес');
     await tester.pumpAndSettle();
+    final dropdown = find.descendant(
+      of: find.byType(Suggestions),
+      matching: find.byType(Divider),
+    );
+    expect(dropdown, findsOneWidget);
     await tester.ensureVisible(find.text('Город, Лесная'));
     await tester.tap(find.text('Город, Лесная'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(1), '5');
     await tester.pumpAndSettle();
+    expect(dropdown, findsOneWidget);
     final suggestion = find.widgetWithText(ListTile, '5');
     await tester.ensureVisible(suggestion);
     await tester.tap(suggestion);
     await tester.pumpAndSettle();
     expect(find.text('Квартира / офис'), findsOneWidget);
+    expect(dropdown, findsNothing);
     expect(find.text('Доставка 50 ₽'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'Лес');
     await tester.pumpAndSettle();

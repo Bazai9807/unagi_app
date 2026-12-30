@@ -978,8 +978,59 @@ class _SuggestionsState extends State<Suggestions> {
   }
 
   String normalize(String s) => s.toLowerCase().replaceAll('ё', 'е').trim();
+
+  Widget suggestion(List row, String query, ColorScheme colors) {
+    final label = (row[0] as String).trim();
+    final start = query.isEmpty ? -1 : normalize(label).indexOf(query);
+    final end = start + query.length;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+      horizontalTitleGap: 14,
+      minLeadingWidth: 20,
+      minTileHeight: 54,
+      leading: Icon(
+        widget.title == 'Дом'
+            ? Icons.home_outlined
+            : Icons.location_on_outlined,
+        size: 20,
+        color: colors.primary,
+      ),
+      title: Text.rich(
+        TextSpan(
+          children: [
+            if (start < 0)
+              TextSpan(text: label)
+            else ...[
+              TextSpan(text: label.substring(0, start)),
+              TextSpan(
+                text: label.substring(start, end),
+                style: TextStyle(
+                  color: colors.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              TextSpan(text: label.substring(end)),
+            ],
+          ],
+        ),
+        style: TextStyle(fontSize: 15, height: 1.3, color: colors.onSurface),
+      ),
+      trailing: Icon(
+        Icons.north_west,
+        size: 16,
+        color: colors.onSurfaceVariant,
+      ),
+      onTap: () {
+        controller.text = row[0];
+        focus.unfocus();
+        widget.onChange(row);
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final query = normalize(controller.text);
     final open = typing && (query.isNotEmpty || widget.title == 'Дом');
     final options = open
@@ -1007,30 +1058,54 @@ class _SuggestionsState extends State<Suggestions> {
             widget.onChange(null);
           },
         ),
-        if (open && options.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(12),
-            child: Text('Совпадений нет'),
-          ),
-        if (open && options.isNotEmpty)
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 168),
-            child: ListView.builder(
-              shrinkWrap: true,
-              primary: false,
-              padding: EdgeInsets.zero,
-              itemCount: options.length,
-              itemBuilder: (_, i) => ListTile(
-                title: Text(options[i][0]),
-                onTap: () {
-                  controller.text = options[i][0];
-                  FocusScope.of(context).unfocus();
-                  setState(() => typing = false);
-                  widget.onChange(options[i]);
-                },
-              ),
-            ),
-          ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 150),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: !open
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.only(top: 4, bottom: 8),
+                  child: Material(
+                    color: colors.surfaceContainerHigh,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: appCorners,
+                      side: BorderSide(color: colors.outlineVariant),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: options.isEmpty
+                        ? const SizedBox(
+                            width: double.infinity,
+                            child: Padding(
+                              padding: EdgeInsets.all(16),
+                              child: Text(
+                                'Совпадений нет',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          )
+                        : ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 168),
+                            child: ListView.separated(
+                              key: ValueKey(query),
+                              shrinkWrap: true,
+                              primary: false,
+                              padding: EdgeInsets.zero,
+                              itemCount: options.length,
+                              separatorBuilder: (_, index) => Divider(
+                                height: 1,
+                                thickness: 1,
+                                indent: 48,
+                                endIndent: 14,
+                                color: colors.outlineVariant,
+                              ),
+                              itemBuilder: (_, i) =>
+                                  suggestion(options[i], query, colors),
+                            ),
+                          ),
+                  ),
+                ),
+        ),
       ],
     );
   }
