@@ -1,3 +1,4 @@
+import {bankModes} from './bank-checkout.js';
 import {adminOrders,adminOrderView,businessStatus} from './admin-orders.js';
 import {registerHistory} from './order-history.js';
 import {appPayments,registerCashPilot,liftPriceMinor} from './cash-pilot.js';
@@ -37,9 +38,10 @@ export function registerOrders(app,db,config){
     const tenant=await one(db,'SELECT id,name,accepting_orders FROM tenants WHERE id=$1',[req.params.tenant]);need(tenant,404,'Бизнес не найден');
     const brands=await list(db,tenant.id,'brand'),branches=await list(db,tenant.id,'branch'),themes=await list(db,tenant.id,'theme');
     const live=!!(config.liveOrders&&tenant.id==='unagi'&&tenant.accepting_orders);
+    const online=live?await bankModes(db,config):[];
     const [methods,mappings]=await Promise.all(['paymentMethod','paymentMapping'].map(kind=>list(db,tenant.id,kind)));
     return {business:tenant,...(tenant.id==='unagi'?{liftPriceMinor}:{}),mode:live?'live':'sandbox',liveOrdersAvailable:live,liveCashBranch:live?'point-1':null,brands:brands.filter(b=>b.data.active).map(b=>({id:b.id,name:b.data.name,description:b.data.description,theme:themes.find(t=>t.id===b.id)?.data.published||null})),
-      branches:branches.filter(b=>b.data.active).map(b=>({id:b.id,brandId:b.data.brandId,name:b.data.name,address:b.data.address,opening:b.data.opening,closing:b.data.closing,pickupMinutes:b.data.pickupMinutes||30,modes:b.data.modes,acceptingOrders:b.data.acceptingOrders,appPayments:appPayments(b,methods,mappings,live)}))};
+      branches:branches.filter(b=>b.data.active).map(b=>({id:b.id,brandId:b.data.brandId,name:b.data.name,address:b.data.address,opening:b.data.opening,closing:b.data.closing,pickupMinutes:b.data.pickupMinutes||30,modes:b.data.modes,acceptingOrders:b.data.acceptingOrders,appPayments:appPayments(b,methods,mappings,live,online)}))};
   });
   app.get('/api/public/:tenant/menu/:branch',async req=>{need(!config.production,410,'Используйте опубликованное меню iiko');
     const b=await record(db,req.params.tenant,'branch',req.params.branch);need(b&&b.data.active,404,'Точка не найдена');

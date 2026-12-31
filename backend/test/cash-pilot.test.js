@@ -74,7 +74,7 @@ test('cash pickup: validate before send, no duplicate after concurrent submit, t
     if(url.endsWith('/menu/v3/by_id'))return ok(mock);
     if(url.endsWith('/stop_lists'))return ok({terminalGroupStopLists:[{organizationId:'org',items:[{terminalGroupId:'tg',items:[]}]}]});
     if(url.endsWith('/organizations/settings'))return ok({organizations:[{id:'org',isConfirmationEnabled:allow}]});
-    if(url.endsWith('/payment_types'))return ok({paymentTypes:[{id:'cash',paymentTypeKind:'Cash',isDeleted:false}]});
+    if(url.endsWith('/payment_types'))return ok({paymentTypes:[{id:'online',paymentTypeKind:'Card',isDeleted:false},{id:'cash',paymentTypeKind:'Cash',isDeleted:false}]});
     if(url.endsWith('/deliveries/create')){calls.push(body);throw Error('timeout');}
     if(url.endsWith('/deliveries/by_id'))return ok({orders:confirmed?[{id:body.orderIds[0],organizationId:'org',creationStatus:'Success',order:{status:'Unconfirmed',number:42,sum:200}}]:[]});
     throw Error('Unexpected request');
@@ -107,4 +107,59 @@ test('cash pickup: validate before send, no duplicate after concurrent submit, t
   assert.equal((await submit()).status,'unconfirmed');
   assert.equal(calls.length,1);
   assert.equal((await one(db,'select count(*)::int as n from orders')).n,1);
+  config.livePayments=true;
+  await add('integration','tbank_'+brandId,{secret:seal({terminalKey:'test',password:'test'},config.key)});
+  for(const type of ['card','sbp']){
+    await add('paymentMethod',brandId+'-'+type,{type,brandId,enabled:true});
+    await add('paymentMapping',paymentMappingId(branchId,brandId+'-'+type),{enabled:true,app:true,pickup:true,iikoKind:'Card',organizationId:'org',iikoPaymentTypeId:'online'});
+  }
+  const iiko=global.fetch;
+  let bank,seq=0;
+  global.fetch=async (url,options)=>{
+    if(url.endsWith('/Init')){
+      const {Amount,OrderId,TerminalKey}=JSON.parse(options.body);
+      bank={Amount,OrderId,TerminalKey,Success:true,PaymentId:String(++seq),Status:'NEW',PaymentURL:'https://pay.tbank-online.com/test'};
+      return Response.json(bank);
+    }
+    if(url.endsWith('/GetQr'))return Response.json({Success:true,Data:'https://qr.nspk.ru/test'});
+    if(url.endsWith('/Cancel'))bank.Status=bank.Status==='CONFIRMED'?'REFUNDED':'CANCELED';
+    if(url.endsWith('/GetState')||url.endsWith('/Cancel'))return Response.json(bank);
+    return iiko(url,options);
+  };
+  const online={...x,key:id(),methodId:brandId+'-card'};
+  const pay=()=>place(db,config,'test','app',online);
+  assert.equal((await pay()).status,'awaiting_payment');
+  assert.equal((await pay()).paymentUrl,bank.PaymentURL);
+  assert.equal(seq,1);
+  bank.Status='AUTHORIZED';
+  assert.equal((await pay()).paymentUrl,null);
+  bank.Status='CONFIRMED';bank.Amount++;
+  await assert.rejects(pay(),/платёж/);
+  assert.equal(calls.length,1);
+  bank.Amount--;
+  assert.equal((await pay()).status,'unconfirmed');
+  assert.equal((await pay()).status,'unconfirmed');
+  assert.equal(calls.length,2);
+  assert.equal(calls[1].order.payments[0].isProcessedExternally,true);
+  online.key=id();online.methodId=brandId+'-sbp';
+  await assert.rejects(pay());
+  config.sbp=true;
+  assert.equal((await pay()).paymentUrl,'https://qr.nspk.ru/test');
+  const {checkBank,pollBank}=await import('../src/bank-checkout.js?restart');
+  assert.equal((await checkBank(db,config,'pilot:test:'+online.key,null,true)).status,'cancelled');
+  assert.equal(calls.length,2);
+  online.key=id();
+  await pay();
+  bank.Status='CONFIRMED';
+  let sent=0;
+  const reject=async (db,config,row)=>{
+    sent++;
+    await db.query("UPDATE orders SET status='rejected' WHERE id=$1",[row.id]);
+  };
+  await pollBank(db,config,reject);
+  await pollBank(db,config,reject);
+  await pollBank(db,config,reject);
+  assert.equal(sent,1);
+  assert.equal(bank.Status,'REFUNDED');
+  assert.equal((await one(db,'SELECT payment_status FROM orders WHERE id=$1',[bank.OrderId])).payment_status,'refunded');
 });

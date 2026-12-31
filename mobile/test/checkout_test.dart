@@ -3,6 +3,19 @@ import 'package:unagi_pilot/session.dart';
 import 'package:unagi_pilot/catalog.dart';
 
 void main() {
+  test('Pending payment keeps the cart and checkout key', () async {
+    final flow = Checkout((_) async => fail('key cleared'), (path, body) async {
+      expect(path, 'orders/status');
+      return {'status': 'awaiting_payment'};
+    })..pending = 'saved';
+    final response = await flow.submit(
+      {},
+      () async => false,
+      onCreated: () async => fail('cart cleared'),
+    );
+    expect(response?['status'], 'awaiting_payment');
+    expect(flow.pending, 'saved');
+  });
   test(
     'Clear only after successful creation, including delayed iiko status',
     () async {

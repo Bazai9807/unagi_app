@@ -20,7 +20,7 @@ export function configuration(env = process.env) {
     databaseUrl: env.DATABASE_URL, dataDir: env.DATA_DIR || path.join(root, '.data', 'postgres'),
     smsruKey: env.SMSRU_API_KEY || '', smtpHost: env.SMTP_HOST || '', smtpPort: Number(env.SMTP_PORT || 465),
     smtpUser: env.SMTP_USER || '', smtpPassword: env.SMTP_PASSWORD || '', mailFrom: env.MAIL_FROM || '',
-    sendEmail: env.ENABLE_EMAIL === 'true', livePayments: env.ENABLE_LIVE_PAYMENTS === 'true',
+    sendEmail: env.ENABLE_EMAIL === 'true', sbp: env.UNAGI_SBP === 'enabled', livePayments: env.ENABLE_LIVE_PAYMENTS === 'true',
     // Only the UNAGI point-1 cash flow may use this switch.
     liveOrders:production&&env.UNAGI_POINT1_CASH==='enabled',
   };

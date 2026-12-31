@@ -22,6 +22,7 @@ class _ReceiveState extends State<Receive> {
   @override
   void initState() {
     super.initState();
+    if (bearer != null) unawaited(restorePayment());
     if (widget.sbp) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -172,7 +173,38 @@ class _ReceiveState extends State<Receive> {
     super.dispose();
   }
 
-  Future<void> checkout() async {
+  Json? bank;
+  Future<void> restorePayment() async {
+    final owner = bearer;
+    try {
+      final me = await api('auth/me');
+      final saved = await vault.read(key: "pending.${me['phone']}");
+      if (mounted && owner == bearer && saved != null && !working) {
+        pending = true;
+        await checkout();
+      }
+    } catch (_) {
+      // Checkout also checks the stored key before sending any order.
+    }
+  }
+
+  Future<void> openBank() async {
+    final link = bank?['paymentUrl'];
+    if (link == null) return;
+    try {
+      if (await launchUrl(
+        Uri.parse(link),
+        mode: LaunchMode.externalApplication,
+      )) {
+        return;
+      }
+    } catch (_) {}
+    if (mounted) {
+      setState(() => notice = 'Не удалось открыть ссылку. Повторите попытку.');
+    }
+  }
+
+  Future<void> checkout({bool cancel = false}) async {
     if (working) return;
     retry?.cancel();
     final rechecking = pending;
@@ -209,6 +241,7 @@ class _ReceiveState extends State<Receive> {
         },
         (path, body) {
           if (owner != bearer) throw Problem('Войдите снова.');
+          if (cancel && path == 'orders/status') body['cancel'] = true;
           return api(path, body);
         },
       )..pending = saved?['key'];
@@ -270,6 +303,13 @@ class _ReceiveState extends State<Receive> {
                 ModalRoute.of(context)?.isCurrent != true) {
               return false;
             }
+            if (methodId != 'unagi-1-cash') {
+              return confirmAction(
+                context,
+                '$summary\n$payment · ${price(payload['totalMinor'])}\nПосле оплаты заказ уйдёт в ресторан.',
+                'Перейти к оплате',
+              );
+            }
             return confirmAction(
               context,
               '$summary\n$payment · ${price(payload['totalMinor'])}\nОтправить реальный заказ в ресторан?',
@@ -284,6 +324,12 @@ class _ReceiveState extends State<Receive> {
         pending = flow.pending != null;
       }
       if (result == null) return;
+      if (result['status'] == 'awaiting_payment') {
+        bank = result;
+        if (!rechecking && mounted && owner == bearer) await openBank();
+        return;
+      }
+      bank = null;
       unawaited(tracker.refresh());
       final status = result['status'];
       notice = 'Заказ № ${result['number'] ?? '—'} · ${states[status]}';
@@ -477,6 +523,23 @@ class _ReceiveState extends State<Receive> {
           planned = choice is DateTime ? choice : null;
           time = choice is DateTime ? _slotLabel(choice) : asap;
           section = '';
+          if (widget.sbp && methodId == null) {
+            final sbp = (point['appPayments'] as List? ?? [])
+                .where(
+                  (p) =>
+                      p['type'] == 'sbp' &&
+                      p['available'] == true &&
+                      p['modes'].contains(
+                        pickup == true ? 'pickup' : 'delivery',
+                      ),
+                )
+                .firstOrNull;
+            if (sbp != null) {
+              methodId = sbp['id'];
+              payment = sbp['name'];
+              section = 'review';
+            }
+          }
           notice = '';
         });
       }
@@ -902,7 +965,9 @@ class _ReceiveState extends State<Receive> {
                 : 'review';
             final review = section == 'review' && next == 'review';
             final title = pending
-                ? 'Проверить отправленный заказ'
+                ? bank != null
+                      ? 'Проверить оплату'
+                      : 'Проверить отправленный заказ'
                 : review
                 ? 'Проверить наличие и сумму'
                 : switch (next) {
@@ -1254,6 +1319,24 @@ class _ReceiveState extends State<Receive> {
                         )
                       else if (check.hasData && check.data != cart.total)
                         const Text('Меню изменилось. Обновите цены.'),
+                      if (bank != null) ...[
+                        Text(
+                          'Ожидаем оплату · ${price(bank!['totalMinor'])}',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        if (bank!['paymentUrl'] != null) ...[
+                          FilledButton(
+                            onPressed: working ? null : openBank,
+                            child: const Text('Вернуться к оплате'),
+                          ),
+                          TextButton(
+                            onPressed: working
+                                ? null
+                                : () => checkout(cancel: true),
+                            child: const Text('Отменить оплату'),
+                          ),
+                        ],
+                      ],
                       if (notice.isNotEmpty) Text(notice),
                       const SizedBox(height: 8),
                       if (working)
@@ -1276,8 +1359,10 @@ class _ReceiveState extends State<Receive> {
                           iconAlignment: IconAlignment.end,
                         ),
                       if (!pending)
-                        const Text(
-                          'До нажатия «Отправить заказ» заказ не оформлен',
+                        Text(
+                          methodId != null && methodId != 'unagi-1-cash'
+                              ? 'Заказ отправим в ресторан после оплаты'
+                              : 'До нажатия «Отправить заказ» заказ не оформлен',
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 11),
                         ),

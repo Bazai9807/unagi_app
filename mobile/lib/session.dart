@@ -117,6 +117,7 @@ class Checkout {
         }
       }
       final status = response['status'];
+      if (status == 'awaiting_payment') return response;
       if (!states.containsKey(status) ||
           status == 'sending' ||
           status == 'review') {
