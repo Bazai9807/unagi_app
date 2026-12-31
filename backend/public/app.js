@@ -61,7 +61,6 @@
     }else if(page==='orders'){
       target.innerHTML=`${reportDrill?`<div class="report-drill-head">${button("← К аналитике","report-back")}<strong>${esc(reportDrill.title)}</strong><span class="dim">${esc(filters.from)} — ${esc(filters.to)} · Москва</span></div>`:""}${reportDrill?'':`<div class="orders-views" role="group" aria-label="Вид заказов">
         ${button('Все заказы','orders-view',`data-view="all" aria-pressed="${!orderFilters.preorders}"`,!orderFilters.preorders)}
-        ${button('Предзаказы','orders-view',`data-view="preorders" aria-pressed="${!!orderFilters.preorders}"`,!!orderFilters.preorders)}
         ${orderFilters.preorders?'<span class="dim">К назначенному времени · время московское</span>':''}</div>`}<form id="order-filters" class="filter-row order-filters">
         ${field('number','Номер заказа',orderFilters.number,'search','placeholder="Номер iiko" maxlength="30"')}
         ${select('branch','Точка',orderFilters.branch,[['','Все точки'],...overview.branches.map(b=>[b.id,b.data.name])])}
@@ -133,11 +132,14 @@
   const brandName=id=>overview?.brands.find(b=>b.id===id)?.data.name||id;
   const branchName=id=>overview?.branches.find(b=>b.id===id)?.data.name||id;
   const modeFilter=()=>`<div class="filter-row"><label>Режим<select id="orders-mode"><option value="sandbox" ${mode==='sandbox'?'selected':''}>Тестовые заказы</option><option value="live" ${mode==='live'?'selected':''}>Реальные заказы</option></select></label></div>`;
-  const orderStatusOptions=['new','unconfirmed','accepted','preparing','ready','delivering','delivered','closed','completed','cancelled','transferred','sending','review','rejected'];
+  const orderStatusOptions=['new','unconfirmed','accepted','preparing','ready','delivering','delivered','closed','completed','preorders','cancelled','transferred','sending','review','rejected'];
   function captureOrderFilters(){const f=$('#order-filters');if(f)orderFilters={...orderFilters,...formData(f)};}
   async function loadOrderResults(){
     const request=++orderRequest,target=$('#order-results');if(!target)return;
-    $('.order-statuses').innerHTML=button(orderFilters.preorders?'В работе':'Все статусы','orders-status',`data-status="" aria-pressed="${!orderStatuses.length}"`)+orderStatusOptions.map(s=>button(label(s),'orders-status',`data-status="${s}" aria-pressed="${orderStatuses.includes(s)}"`)).join('');
+    $('.order-statuses').innerHTML=button(orderFilters.preorders?'В работе':'Все статусы','orders-status',`data-status="" aria-pressed="${!orderStatuses.length}"`)+orderStatusOptions.map(s=>{
+      if(s==='preorders')return reportDrill?'':button('Предзаказы','orders-view',`data-view="${orderFilters.preorders?'all':'preorders'}" aria-pressed="${!!orderFilters.preorders}"`,!!orderFilters.preorders);
+      return button(label(s),'orders-status',`data-status="${s}" aria-pressed="${orderStatuses.includes(s)}"`);
+    }).join('');
     const params=new URLSearchParams({mode,page:orderPage,...Object.fromEntries(Object.entries(orderFilters).filter(([,v])=>v)),statuses:orderStatuses.join(',')});
     target.setAttribute('aria-busy','true');
     try{const result=await api(endpoint('orders?'+params));if(request!==orderRequest||!target.isConnected)return;
@@ -414,9 +416,12 @@
     else if(a==='orders-reset'||a==='orders-view'){
       const preorders=a==='orders-reset'?!!orderFilters.preorders:b.dataset.view==='preorders';
       if(page==='orders'&&a==='orders-view'&&preorders===!!orderFilters.preorders)return;
+      const row=a==='orders-view'?$('.order-statuses'):null;
+      const scrollLeft=row?.scrollLeft;
       page='orders';
       reportDrill=null;orderFilters=preorders?{preorders:'yes',dateBy:'delivery'}:{};
       orderStatuses=[];orderPage=1;await loadPage();
+      if(scrollLeft&&$('.order-statuses'))$('.order-statuses').scrollLeft=scrollLeft;
     }
     else if(a==='order')await orderDialog(b.dataset.id);
     else if(a==='brand-theme'){selectedBrand=b.dataset.id;page='appearance';await loadPage();}
