@@ -1064,7 +1064,7 @@ class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
     final closed = !expanded && menu.covers.isNotEmpty;
     final foldedHeight = hasOrder ? orderHeight : 146.0;
     final travel = math.max(0.0, size.height - safe.bottom - foldedHeight);
-    final headerBottom = safe.top + orderHeight;
+    final orderTravel = travel + orderHeight + safe.top;
     final movable = hasOrder && menu.covers.isNotEmpty && query.isEmpty;
     final coverLayer = menu.covers.isEmpty ? null : hero(safe.top);
     void finishDrag(double velocity) {
@@ -1211,13 +1211,14 @@ class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
             ),
             builder: (_, menuBody) {
               final progress = menu.covers.isEmpty ? 1.0 : sheet.value;
-              final orderTop = travel * (1 - progress);
+              final orderTop = travel - orderTravel * progress;
               final panelHeight =
                   orderHeight +
                   safe.top * progress +
                   safe.bottom * (1 - progress);
+              final panelBottom = orderTop + panelHeight;
               final edge = hasOrder
-                  ? orderTop + panelHeight
+                  ? math.max(safe.top, panelBottom)
                   : closed
                   ? travel
                   : safe.top;
@@ -1240,7 +1241,7 @@ class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
                     left: 0,
                     right: 0,
                     top: edge,
-                    height: size.height - headerBottom,
+                    height: size.height - safe.top,
                     child: Container(
                       decoration: BoxDecoration(
                         color: Theme.of(context).scaffoldBackgroundColor,
@@ -1251,21 +1252,17 @@ class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
                       child: menuBody,
                     ),
                   ),
-                  if (hasOrder || !closed)
+                  if (hasOrder && progress < 1)
                     Positioned(
                       left: 0,
                       right: 0,
-                      top: hasOrder
-                          ? orderTop + appCorner.y * (1 - progress)
-                          : 0,
-                      height: hasOrder
-                          ? panelHeight - appCorner.y * (1 - progress)
-                          : headerBottom,
+                      top: orderTop + appCorner.y * (1 - progress),
+                      height: panelHeight - appCorner.y * (1 - progress),
                       child: ColoredBox(
                         color: Theme.of(context).scaffoldBackgroundColor,
                       ),
                     ),
-                  if (hasOrder)
+                  if (hasOrder && (progress < 1 || draggingOrder))
                     Positioned(
                       top: orderTop,
                       left: 0,
@@ -1285,8 +1282,8 @@ class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
                             ? null
                             : (d) {
                                 drag += d.delta.dy;
-                                if (travel > 0) {
-                                  sheet.value -= d.delta.dy / travel;
+                                if (orderTravel > 0) {
+                                  sheet.value -= d.delta.dy / orderTravel;
                                 }
                               },
                         onVerticalDragEnd: !movable
@@ -1301,6 +1298,16 @@ class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
                                 }
                               },
                         child: TrackingBar(progress: progress),
+                      ),
+                    ),
+                  if (hasOrder ? panelBottom < safe.top : !closed)
+                    Positioned(
+                      top: hasOrder ? panelBottom : 0,
+                      left: 0,
+                      right: 0,
+                      height: hasOrder ? safe.top - panelBottom : safe.top,
+                      child: ColoredBox(
+                        color: Theme.of(context).scaffoldBackgroundColor,
                       ),
                     ),
                   if (cart.lines.isNotEmpty &&

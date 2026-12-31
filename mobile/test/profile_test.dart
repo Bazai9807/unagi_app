@@ -127,23 +127,19 @@ void main() {
       );
       await finger.up();
       await t.pumpAndSettle();
-      expect(t.getTopLeft(panel), Offset.zero);
+      expect(panel, findsNothing);
       expect(t.getTopLeft(basket).dy, greaterThan(700));
-      expect(t.getTopLeft(find.text('Курьер в пути')).dy, greaterThan(44));
-      expect(t.widget<TrackingBar>(panel).progress, 1);
-      expect(
-        t.getBottomLeft(panel).dy,
-        lessThan(t.getTopLeft(find.byType(TextField)).dy),
-      );
+      expect(t.getTopLeft(find.byType(TextField)).dy, 54);
       expect(find.byType(TextField).hitTestable(), findsOneWidget);
       tracker.value = [
         {...order, 'status': 'delivering', 'stale': true},
       ];
       await t.pumpAndSettle();
       expect(find.byIcon(Icons.phone_outlined), findsNothing);
-      await t.drag(panel, const Offset(0, 200));
+      await t.drag(find.byIcon(Icons.search), const Offset(0, 200));
       await t.pumpAndSettle();
       expect(t.getBottomLeft(panel).dy, 780);
+      expect(find.byIcon(Icons.phone_outlined), findsNothing);
       expect(find.byType(TextField).hitTestable(), findsNothing);
       tracker.value = [];
       await t.pumpAndSettle();
@@ -152,7 +148,7 @@ void main() {
     },
   );
   testWidgets(
-    'Active order stays above search with separate bottom basket, completed cart stays empty',
+    'Open menu hides order and keeps separate basket, completed cart stays empty',
     (t) async {
       await t.binding.setSurfaceSize(const Size(360, 780));
       addTearDown(() => t.binding.setSurfaceSize(null));
@@ -172,17 +168,8 @@ void main() {
       addTearDown(() => tracker.value = []);
       await t.pumpWidget(MaterialApp(home: Store(cart: basket, active: false)));
       await t.pumpAndSettle();
-      expect(
-        t.getBottomLeft(find.byType(TrackingBar)).dy,
-        lessThan(t.getTopLeft(find.byType(TextField)).dy),
-      );
-      expect(
-        find.descendant(
-          of: find.byType(TrackingBar),
-          matching: find.textContaining('Корзина'),
-        ),
-        findsNothing,
-      );
+      expect(find.byType(TrackingBar), findsNothing);
+      expect(t.getTopLeft(find.byType(TextField)).dy, 10);
       expect(t.getTopLeft(find.textContaining('Корзина')).dy, greaterThan(700));
       await t.tap(find.textContaining('Корзина'));
       await t.pumpAndSettle();
@@ -200,7 +187,7 @@ void main() {
         isNull,
       );
       expect(find.textContaining('Корзина'), findsNothing);
-      expect(find.byType(TrackingBar), findsOneWidget);
+      expect(find.byType(TrackingBar), findsNothing);
     },
   );
   test('Vertical menu coasts half as far as build 207 at the same speed', () {
