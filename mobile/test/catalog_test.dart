@@ -199,6 +199,9 @@ void main() {
       MaterialApp(home: Store(cart: basket, active: false)),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Для тебя'), findsOneWidget);
+    await tester.tap(find.text('Основное'));
+    await tester.pumpAndSettle();
     expect(find.text('Рыба'), findsWidgets);
     await tester.drag(find.text('Ролл 1'), const Offset(-500, 0));
     await tester.pumpAndSettle();
@@ -228,6 +231,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Ролл 1').hitTestable(), findsNothing);
       await tester.tap(find.byType(TextField));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Основное'));
       await tester.pumpAndSettle();
       expect(find.text('Ролл 1').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);

@@ -24,6 +24,8 @@ part 'account.dart';
 part 'orders.dart';
 part 'receive.dart';
 part 'settings.dart';
+part 'for_you.dart';
+part 'swipe_basket.dart';
 
 const appCorner = Radius.circular(22);
 const appCorners = BorderRadius.all(appCorner);
@@ -450,8 +452,30 @@ class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
   bool draggingOrder = false;
   Basket get cart => widget.cart;
   Catalog get menu => cart.menu;
+  late final feed = ForYou(menu);
+  late final departments = [feed.department, ...menu.departments];
+  int generation = 0;
+  Future<void> refreshFeed() async {
+    if (!widget.active) return;
+    final request = ++generation;
+    await tracker.ready;
+    if (!mounted || generation != request) return;
+    final session = bearer;
+    if (feed.session != session) setState(() => feed.reset(session));
+    Future<void> fetch(bool mine) async {
+      Json? result;
+      try {
+        result = mine ? await api('for-you/mine') : await getApi('for-you');
+      } catch (_) {}
+      if (!mounted || request != generation || session != bearer) return;
+      setState(() => feed.update(mine, result));
+    }
+
+    await Future.wait([fetch(false), if (session != null) fetch(true)]);
+  }
+
   late final List<ScrollController> scrolls = List.generate(
-    menu.departments.length,
+    departments.length,
     (_) => ScrollController(),
   );
   final pages = PageController(), heroPages = PageController();
@@ -465,7 +489,7 @@ class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
   String query = '';
   int? scrollingTo;
   double rowHeight = 0, drag = 0;
-  Department get current => menu.departments[parent];
+  Department get current => departments[parent];
   List<Section> get sections => current.sections;
   @override
   void initState() {
@@ -514,6 +538,7 @@ class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
   }
 
   Future<void> checkOnLaunch() async {
+    unawaited(refreshFeed());
     if (defaultTargetPlatform != TargetPlatform.android) return;
     try {
       final p = await PackageInfo.fromPlatform();
@@ -557,12 +582,17 @@ class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
     if (mounted && expanded != value) setState(() => expanded = value);
   }
 
-  double offset(int n) => sections
-      .take(n)
-      .fold<double>(
-        0,
-        (sum, s) => sum + 54 + ((s.items.length + 1) ~/ 2) * rowHeight,
-      );
+  double offset(int n) => parent == 0
+      ? List.generate(
+          n,
+          (i) => 54 + featureHeight(i),
+        ).fold<double>(0, (a, b) => a + b)
+      : sections
+            .take(n)
+            .fold<double>(
+              0,
+              (sum, s) => sum + 54 + ((s.items.length + 1) ~/ 2) * rowHeight,
+            );
   void centerTab(bool top, int n) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -729,10 +759,9 @@ class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
     );
     if (!mounted) return;
     setState(() => detail = false);
+    unawaited(refreshFeed());
     if (section == null) return;
-    final index = menu.departments.indexWhere(
-      (d) => d.sections.contains(section),
-    );
+    final index = departments.indexWhere((d) => d.sections.contains(section));
     if (index < 0) return;
     expand(true);
     pages.jumpToPage(index);
@@ -740,18 +769,20 @@ class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
     if (mounted && parent == index) await jump(sections.indexOf(section));
   }
 
-  Future<void> basket() async {
+  Future<void> basket({bool sbp = false}) async {
     focus.unfocus();
     setState(() => detail = true);
     inBasket = true;
     await Navigator.push<void>(
       context,
       CupertinoPageRoute(
-        builder: (_) => Receive(cart, save: save, onCreated: completeCart),
+        builder: (_) =>
+            Receive(cart, sbp: sbp, save: save, onCreated: completeCart),
       ),
     );
     inBasket = false;
     if (!mounted) return;
+    unawaited(refreshFeed());
     setState(() => detail = false);
     unawaited(checkPending());
   }
@@ -915,7 +946,7 @@ class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
     controller: scrolls[i],
     physics: const MenuScrollPhysics(),
     slivers: [
-      for (final s in menu.departments[i].sections) ...[
+      for (final (j, s) in departments[i].sections.indexed) ...[
         SliverToBoxAdapter(
           child: SizedBox(
             height: 54,
@@ -933,7 +964,12 @@ class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
             ),
           ),
         ),
-        grid(s.items),
+        if (i == 0)
+          SliverToBoxAdapter(
+            child: SizedBox(height: featureHeight(j), child: feature(j, s)),
+          )
+        else
+          grid(s.items),
       ],
       const SliverToBoxAdapter(child: SizedBox(height: 104)),
     ],
@@ -1223,7 +1259,7 @@ class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
                       if (query.isEmpty) ...[
                         strip(
                           true,
-                          menu.departments.map((e) => e.name).toList(),
+                          departments.map((e) => e.name).toList(),
                           parent,
                         ),
                         ValueListenableBuilder<int>(
@@ -1252,7 +1288,7 @@ class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
                               offstage: query.isNotEmpty,
                               child: PageView.builder(
                                 controller: pages,
-                                itemCount: menu.departments.length,
+                                itemCount: departments.length,
                                 onPageChanged: change,
                                 itemBuilder: (_, i) => department(i),
                               ),
@@ -1384,10 +1420,11 @@ class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
                       left: 16,
                       right: 16,
                       child: Center(
-                        child: FilledButton.icon(
-                          onPressed: basket,
-                          icon: const Icon(Icons.shopping_bag_outlined),
-                          label: Text('Корзина   ${price(cart.total)}'),
+                        child: SwipeBasket(
+                          cart: cart,
+                          minutes: feed.eta(restaurant.current?['id']),
+                          onOpen: basket,
+                          onSbp: () => basket(sbp: true),
                         ),
                       ),
                     ),

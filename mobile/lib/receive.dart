@@ -5,18 +5,88 @@ class Receive extends StatefulWidget {
     this.cart, {
     super.key,
     this.load = getApi,
+    this.sbp = false,
     this.save,
     this.onCreated,
   });
   final Future<void> Function(String)? onCreated;
   final Future<Json> Function(String) load;
   final Basket cart;
+  final bool sbp;
   final VoidCallback? save;
   @override
   State<Receive> createState() => _ReceiveState();
 }
 
 class _ReceiveState extends State<Receive> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.sbp) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        showModalBottomSheet<void>(
+          context: context,
+          useSafeArea: true,
+          showDragHandle: true,
+          builder: (ctx) => SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Оплата через СБП',
+                    style: Theme.of(ctx).textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 12),
+                  Text('В корзине на ${price(widget.cart.total)}'),
+                  const SizedBox(height: 12),
+                  FutureBuilder<Json>(
+                    future: config,
+                    builder: (_, snap) {
+                      if (snap.hasError) {
+                        return const Text(
+                          'Не удалось проверить доступность СБП',
+                        );
+                      }
+                      if (!snap.hasData) return const LinearProgressIndicator();
+                      final point = restaurant.current?['id'];
+                      final options = [
+                        for (final b in snap.requireData['branches'])
+                          if (point == null || point == b['id'])
+                            for (final p in b['appPayments'] ?? [])
+                              if (p['type'] == 'sbp') p,
+                      ];
+                      if (options.any((p) => p['available'] == true)) {
+                        return const Text(
+                          'Выберите способ получения, затем подтвердите сумму и способ оплаты.',
+                        );
+                      }
+                      return Text(
+                        options.firstOrNull?['reason'] ??
+                            'СБП пока недоступна. Выберите другой способ оплаты при оформлении.',
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      show('Способ получения');
+                    },
+                    child: const Text('Перейти к оформлению'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      });
+    }
+  }
+
   bool? pickup;
   List? street, house;
   Future<Json>? addresses;

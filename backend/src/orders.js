@@ -30,7 +30,9 @@ export async function createSandbox(db,tenant,input,key,actor){
     await event(tx,tenant,orderId,'sandbox.created');await audit(tx,tenant,actor,'order.sandbox-created',orderId);return order;
   });
 }
+import {registerForYou} from './for-you.js';
 export function registerOrders(app,db,config){
+  registerForYou(app,db,config);
   app.get('/api/public/:tenant/config',async req=>{
     const tenant=await one(db,'SELECT id,name,accepting_orders FROM tenants WHERE id=$1',[req.params.tenant]);need(tenant,404,'Бизнес не найден');
     const brands=await list(db,tenant.id,'brand'),branches=await list(db,tenant.id,'branch'),themes=await list(db,tenant.id,'theme');

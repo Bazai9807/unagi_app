@@ -35,7 +35,7 @@ void main() {
     expect(t.takeException(), isNull);
     expect(find.text('Курьер в пути'), findsOneWidget);
     expect(find.byTooltip('Позвонить курьеру'), findsOneWidget);
-    expect(find.textContaining('Корзина'), findsNothing);
+    expect(find.byType(SwipeBasket), findsNothing);
     tracker.value = [
       {...order, 'mode': 'pickup', 'status': 'ready'},
     ];
@@ -92,7 +92,7 @@ void main() {
         const BorderRadius.vertical(top: appCorner),
       );
       expect(t.getBottomLeft(panel).dy, 780);
-      final basket = find.textContaining('Корзина');
+      final basket = find.byType(SwipeBasket);
       expect(t.getBottomLeft(basket).dy, lessThan(t.getTopLeft(panel).dy));
       expect(
         t.getTopLeft(panel).dy,
@@ -170,8 +170,8 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byType(TrackingBar), findsNothing);
       expect(t.getTopLeft(find.byType(TextField)).dy, 10);
-      expect(t.getTopLeft(find.textContaining('Корзина')).dy, greaterThan(700));
-      await t.tap(find.textContaining('Корзина'));
+      expect(t.getTopLeft(find.byType(SwipeBasket)).dy, greaterThan(700));
+      await t.tap(find.byType(SwipeBasket));
       await t.pumpAndSettle();
       final receive = t.widget<Receive>(find.byType(Receive));
       await receive.onCreated!('[]');
@@ -186,7 +186,7 @@ void main() {
         ),
         isNull,
       );
-      expect(find.textContaining('Корзина'), findsNothing);
+      expect(find.byType(SwipeBasket), findsNothing);
       expect(find.byType(TrackingBar), findsNothing);
     },
   );
@@ -246,11 +246,14 @@ void main() {
       MaterialApp(home: Store(cart: Basket(catalog), active: false)),
     );
     await t.pumpAndSettle();
+    await t.tap(find.text('Основное'));
+    await t.pumpAndSettle();
     final photos = find.byWidgetPredicate(
       (w) => w is ColoredBox && w.color == tile,
     );
     final original = t.getSize(photos.first);
     expect(t.getSize(photos.at(1)), original);
+
     await t.tap(find.byTooltip('Добавить').first);
     await t.pumpAndSettle();
     expect(t.getSize(photos.first), original);
@@ -264,13 +267,12 @@ void main() {
     final basket = Basket(sample());
     await t.pumpWidget(MaterialApp(home: Store(cart: basket, active: false)));
     await t.pumpAndSettle();
+    await t.tap(find.text('Основное'));
+    await t.pumpAndSettle();
     await t.tap(find.byTooltip('Добавить').first);
     await t.pumpAndSettle();
     expect(find.byType(Quantity), findsOneWidget);
-    expect(
-      t.getCenter(find.byWidgetPredicate((w) => w is FilledButton)).dx,
-      180,
-    );
+    expect(t.getCenter(find.byType(SwipeBasket)).dx, 180);
     await t.tap(find.byTooltip('Увеличить'));
     await t.pumpAndSettle();
     expect(basket.lines.values.single.count, 2);
