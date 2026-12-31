@@ -265,7 +265,7 @@ class _TrackingBarState extends State<TrackingBar> {
             }
           },
           child: Material(
-            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            color: orange,
             borderRadius: appCorners,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -283,6 +283,7 @@ class _TrackingBarState extends State<TrackingBar> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
+                                color: white,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
@@ -290,7 +291,9 @@ class _TrackingBarState extends State<TrackingBar> {
                               destination(o),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.bodySmall,
+                              style: Theme.of(
+                                context,
+                              ).textTheme.bodySmall?.copyWith(color: white),
                             ),
                             if (o['stale'] == true || o['due'] is int)
                               Text(
@@ -299,7 +302,9 @@ class _TrackingBarState extends State<TrackingBar> {
                                     : 'К ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(o['due'])).format(context)}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodySmall,
+                                style: Theme.of(
+                                  context,
+                                ).textTheme.bodySmall?.copyWith(color: white),
                               ),
                           ],
                         ),
@@ -311,6 +316,7 @@ class _TrackingBarState extends State<TrackingBar> {
                           RegExp(r'^\+7\d{10}$').hasMatch(courier))
                         IconButton(
                           tooltip: 'Позвонить курьеру',
+                          color: white,
                           icon: const Icon(Icons.phone_outlined),
                           onPressed: () => external(
                             context,
@@ -322,6 +328,8 @@ class _TrackingBarState extends State<TrackingBar> {
                           width: 96,
                           child: FilledButton(
                             style: FilledButton.styleFrom(
+                              backgroundColor: white,
+                              foregroundColor: orange,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                                 vertical: 4,
@@ -349,10 +357,18 @@ class _TrackingBarState extends State<TrackingBar> {
                         Icons.delivery_dining,
                         Icons.done_all,
                       ].indexed)
-                        Icon(icon, size: 18, color: i <= step ? orange : muted),
+                        Icon(
+                          icon,
+                          size: 18,
+                          color: i <= step ? white : Colors.white54,
+                        ),
                     ],
                   ),
-                  LinearProgressIndicator(value: step / 3, color: orange),
+                  LinearProgressIndicator(
+                    value: step / 3,
+                    color: white,
+                    backgroundColor: Colors.white30,
+                  ),
                 ],
               ),
             ),
