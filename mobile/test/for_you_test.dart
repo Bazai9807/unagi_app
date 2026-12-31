@@ -5,6 +5,28 @@ import 'package:material_ui/material_ui.dart';
 import 'catalog_test.dart' show sample, dish, LocalBasket;
 
 void main() {
+  test('Gifts only include the exact EXCLUSIVE category', () {
+    for (final available in [true, false]) {
+      final menu = Catalog({
+        'revision': 1,
+        'source': 'iiko',
+        'categories': [
+          ['a', 'Десерты'],
+          ['b', 'На подарки'],
+          ['c', 'Exclusive Plus'],
+          ['d', ' EXCLUSIVE '],
+        ],
+        'products': [
+          for (final id in ['a', 'b', 'c', if (available) 'd']) dish(id, id),
+        ],
+      });
+      final gifts = ForYou(
+        menu,
+      ).sections.singleWhere((s) => s.name == 'На подарки');
+      expect(gifts.items.map((d) => d.id), [if (available) 'd']);
+    }
+  });
+
   testWidgets('SBP opens the payment sheet and reports unavailable checkout', (
     t,
   ) async {

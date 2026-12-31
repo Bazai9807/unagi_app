@@ -40,8 +40,7 @@ class ForYou {
 
     banner(0, 'акци', 'комбо');
     banner(3, 'новин', 'tuberoll');
-    final gifts = by('подар');
-    sections[2].items.addAll(gifts.isEmpty ? by('exclusive|десерт') : gifts);
+    sections[2].items.addAll(by(r'^\s*exclusive\s*$'));
     sections[1].items.addAll(by('популяр'));
   }
   final items = <String, Dish>{};
