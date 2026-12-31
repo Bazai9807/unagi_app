@@ -67,7 +67,7 @@ class _SwipeBasketState extends State<SwipeBasket>
               borderRadius: BorderRadius.circular(34),
               boxShadow: const [
                 BoxShadow(
-                  color: Color(0x59222648),
+                  color: Color(0x59bd4200),
                   blurRadius: 18,
                   offset: Offset(0, 6),
                 ),
@@ -78,21 +78,34 @@ class _SwipeBasketState extends State<SwipeBasket>
               child: BackdropFilter(
                 filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
                 child: Container(
-                  padding: const EdgeInsets.all(5),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(34),
-                    border: Border.all(color: const Color(0x99e2f5ff)),
-                    gradient: const LinearGradient(
+                  foregroundDecoration: const BoxDecoration(
+                    gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        Color(0xa6c8efff),
-                        Color(0xa339476d),
-                        Color(0xba1b2144),
-                        Color(0xa9272951),
-                        Color(0x927c86b8),
+                        Color(0x99fff2cc),
+                        Color(0x00ffcf80),
+                        Color(0x00ffcf80),
+                        Color(0x66ffcf80),
                       ],
-                      stops: [0, .16, .50, .88, 1],
+                      stops: [0, .18, .86, 1],
+                    ),
+                  ),
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(34),
+                    border: Border.all(color: const Color(0xbfffdfad)),
+                    gradient: const LinearGradient(
+                      begin: Alignment(-1, -.65),
+                      end: Alignment(1, .65),
+                      colors: [
+                        Color(0xeaff970e),
+                        Color(0xeaff6a00),
+                        Color(0xf5ae3600),
+                        Color(0xebff6300),
+                        Color(0xeaffab28),
+                      ],
+                      stops: [0, .19, .5, .82, 1],
                     ),
                   ),
                   child: LayoutBuilder(
@@ -132,7 +145,7 @@ class _SwipeBasketState extends State<SwipeBasket>
                                                         const Icon(
                                                           Icons.schedule,
                                                           size: 14,
-                                                          color: Colors.white70,
+                                                          color: white,
                                                         ),
                                                         Text(
                                                           ' ≈ $time мин',
