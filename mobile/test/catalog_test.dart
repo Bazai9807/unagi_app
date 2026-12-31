@@ -260,15 +260,27 @@ void main() {
       }
     }
   });
-  testWidgets('BBQ photo is bundled only for the BBQ details screen', (
+  testWidgets('BBQ uses a silent clip and keeps the photo for reduced motion', (
     tester,
   ) async {
     const bbq = 'd7336514-a39c-43ad-a5a3-2d6131f7d64e';
-    for (final id in [bbq, 'other']) {
+    for (final (id, reduced) in [(bbq, false), (bbq, true), ('other', false)]) {
       final item = Dish({...dish('1', 'a'), 'productId': id});
       await tester.pumpWidget(
-        MaterialApp(home: Details(item, null, key: ValueKey(id))),
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: reduced),
+            child: Details(item, null, key: ValueKey((id, reduced))),
+          ),
+        ),
       );
+      if (id == bbq && !reduced) {
+        final film = tester.widget<Film>(find.byType(Film));
+        expect(film.url, 'assets/bbq-pizza.mp4');
+        expect(film.silent && film.asset, isTrue);
+      } else {
+        expect(find.byType(Film), findsNothing);
+      }
       expect(
         find.image(const AssetImage('assets/bbq-pizza.png')),
         id == bbq ? findsOneWidget : findsNothing,

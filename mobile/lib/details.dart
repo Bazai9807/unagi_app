@@ -10,6 +10,16 @@ class Details extends StatefulWidget {
 
 class _DetailsState extends State<Details> {
   Dish get dish => widget.dish;
+  Widget barbecue(BuildContext context) {
+    final still = Image.asset(
+      'assets/bbq-pizza.png',
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => photo(dish.photo, width: 1080),
+    );
+    if (MediaQuery.disableAnimationsOf(context)) return still;
+    return Film('assets/bbq-pizza.mp4', asset: true, placeholder: still);
+  }
+
   late Picks picks = widget.previous == null
       ? dish.defaults()
       : Map.of(widget.previous!);
@@ -283,11 +293,7 @@ class _DetailsState extends State<Details> {
               else if (dish.video.isEmpty &&
                   dish.data['productId'] ==
                       'd7336514-a39c-43ad-a5a3-2d6131f7d64e')
-                Image.asset(
-                  'assets/bbq-pizza.png',
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => photo(dish.photo, width: 1080),
-                )
+                barbecue(context)
               else if (dish.video.isEmpty)
                 photo(dish.photo, width: 1080)
               else

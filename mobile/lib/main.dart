@@ -255,9 +255,11 @@ class Film extends StatefulWidget {
     this.end,
     this.silent = true,
     this.poster = '',
+    this.placeholder,
     this.asset = false,
   });
   final String url, poster;
+  final Widget? placeholder;
   final VoidCallback? end;
   final bool silent;
   final bool asset;
@@ -310,6 +312,7 @@ class _FilmState extends State<Film> {
   @override
   Widget build(BuildContext context) {
     if (!ready) {
+      if (widget.placeholder != null) return widget.placeholder!;
       return widget.poster.isEmpty
           ? const SizedBox.expand()
           : photo(widget.poster, width: 1080);

@@ -1,7 +1,7 @@
 name: unagi_pilot
 description: UNAGI Rolls mobile client
 publish_to: none
-version: 1.0.4+238
+version: 1.0.4+239
 environment:
   sdk: '>=3.9.0 <4.0.0'
 dependencies:
@@ -28,4 +28,5 @@ flutter:
     - assets/unagi-intro.mp4
     - assets/pepperoni.mp4
     - assets/bbq-pizza.png
+    - assets/bbq-pizza.mp4
     - assets/unagi-logo.png
