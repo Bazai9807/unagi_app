@@ -87,11 +87,63 @@ class _ReceiveState extends State<Receive> {
     }
   }
 
-  bool? pickup;
+  bool? pickup, lift;
+  int? liftPrice;
+  int get liftFee => pickup == false && lift == true ? liftPrice ?? 0 : 0;
+  String get liftLabel => lift == null
+      ? 'Не выбрано'
+      : lift!
+      ? 'Нужен подъём'
+      : 'Без подъёма';
+
+  Widget liftChoice() => panel(
+    Column(
+      key: anchors.putIfAbsent('Подъём', () => GlobalKey()),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 12),
+        const Text(
+          'Подъём',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        DropdownButtonHideUnderline(
+          child: DropdownButton<int>(
+            isExpanded: true,
+            value: lift == null
+                ? 0
+                : lift!
+                ? 1
+                : 2,
+            items: [
+              const DropdownMenuItem(value: 0, child: Text('Не выбрано')),
+              DropdownMenuItem(
+                value: 1,
+                enabled: liftPrice != null,
+                child: Text(
+                  liftPrice == null
+                      ? 'Нужен подъём · нет цены'
+                      : 'Нужен подъём · ${price(liftPrice!)}',
+                ),
+              ),
+              const DropdownMenuItem(value: 2, child: Text('Без подъёма')),
+            ],
+            onChanged: (v) => setState(() {
+              lift = v == 0 ? null : v == 1;
+              notice = '';
+              section = '';
+            }),
+          ),
+        ),
+      ],
+    ),
+  );
   List? street, house;
   Future<Json>? addresses;
   Future<Json>? delivery;
   late final Future<Json> config = widget.load('config').then((cfg) {
+    if (mounted && cfg['liftPriceMinor'] is int) {
+      setState(() => liftPrice = cfg['liftPriceMinor']);
+    }
     if (mounted && branch != null) {
       final matches = (cfg['branches'] as List).where(
         (b) => b['id'] == branch && available(b, 'pickup'),
@@ -160,6 +212,9 @@ class _ReceiveState extends State<Receive> {
       Json payload = {};
       String summary = '';
       if (!pending) {
+        if (pickup == false && lift == null) {
+          throw Problem('Выберите, нужен ли подъём.');
+        }
         if (pickup == null ||
             (pickup == true ? branch == null : house == null)) {
           throw Problem('Выберите точку или адрес из списка.');
@@ -173,7 +228,7 @@ class _ReceiveState extends State<Receive> {
         }
         final amount = pickup == true
             ? widget.cart.total
-            : quote!['totalMinor'];
+            : quote!['totalMinor'] + liftFee;
         final cfg = await config;
         final place = (cfg['branches'] as List).firstWhere(
           (b) => b['id'] == target,
@@ -184,6 +239,9 @@ class _ReceiveState extends State<Receive> {
         summary = pickup == true
             ? 'Самовывоз · ${place['address']}'
             : '${street![0]}, ${house![0]} ${flat.isEmpty ? '' : 'кв. $flat'}';
+        if (pickup == false && lift != null) {
+          summary += lift! ? '\nПодъём · ${price(liftFee)}' : '\nБез подъёма';
+        }
         if (planned != null) summary += '\nК $time (МСК)';
         payload = {
           if (planned != null) 'scheduledAt': planned!.toIso8601String(),
@@ -195,6 +253,7 @@ class _ReceiveState extends State<Receive> {
           'totalMinor': amount,
           'comment': comment.trim(),
           'cutlery': cutlery,
+          if (pickup == false && lift != null) 'lift': lift,
           if (pickup == false) ...{'addressId': house![1], 'flat': flat.trim()},
         };
       }
@@ -785,6 +844,8 @@ class _ReceiveState extends State<Receive> {
                       ? branch == null || location.isEmpty
                       : data == null)
                 ? place
+                : pickup == false && lift == null
+                ? 'Подъём'
                 : time.isEmpty
                 ? 'Когда получить'
                 : payment.isEmpty
@@ -798,6 +859,7 @@ class _ReceiveState extends State<Receive> {
                 : switch (next) {
                     'Способ получения' => 'Выберите способ получения',
                     'Адрес' => 'Укажите адрес',
+                    'Подъём' => 'Выберите, нужен ли подъём',
                     'Точка самовывоза' => 'Выберите точку',
                     'Когда получить' => 'Выберите время',
                     'Оплата' => 'Выберите способ оплаты',
@@ -912,6 +974,7 @@ class _ReceiveState extends State<Receive> {
                                 onSelectionChanged: (v) => setState(() {
                                   if (v.isEmpty) return;
                                   pickup = v.first;
+                                  lift = null;
                                   resetTime();
                                   section = pickup!
                                       ? 'Точка самовывоза'
@@ -1047,6 +1110,10 @@ class _ReceiveState extends State<Receive> {
                               ),
                             ],
                           ),
+                          FutureBuilder<Json>(
+                            future: config,
+                            builder: (_, snap) => liftChoice(),
+                          ),
                           if (delivery != null)
                             if (data != null)
                               deliveryCard(data)
@@ -1132,7 +1199,7 @@ class _ReceiveState extends State<Receive> {
                                 pickup == true ? 'Самовывоз' : 'Доставка',
                               ),
                               subtitle: Text(
-                                "${pickup == true ? location : address}\n$time · $payment",
+                                "${pickup == true ? location : address}${pickup == false && lift != null ? "\n$liftLabel" : ""}\n$time · $payment",
                               ),
                             ),
                           ),
@@ -1150,16 +1217,29 @@ class _ReceiveState extends State<Receive> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const Divider(),
+                      if (!pending && pickup == false && lift == true)
+                        Row(
+                          children: [
+                            const Expanded(child: Text('Подъём × 1')),
+                            Text(price(liftFee)),
+                          ],
+                        ),
                       if (!pending)
                         Row(
                           children: [
                             Expanded(
                               child: Text(
-                                data == null ? 'Стоимость блюд' : 'С доставкой',
+                                data == null
+                                    ? (lift == true
+                                          ? 'Без доставки'
+                                          : 'Стоимость блюд')
+                                    : 'С доставкой',
                               ),
                             ),
                             Text(
-                              price(data?['totalMinor'] ?? cart.total),
+                              price(
+                                (data?['totalMinor'] ?? cart.total) + liftFee,
+                              ),
                               style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 21,

@@ -332,6 +332,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     Future<Json> load(String path) async => path == 'config'
         ? {
+            'liftPriceMinor': 5000,
             'branches': [
               {
                 'id': 'a',
@@ -358,6 +359,7 @@ void main() {
         home: Scaffold(body: Receive(LocalBasket(), load: load)),
       ),
     );
+    expect(find.text('Подъём'), findsNothing);
     await tester.tap(find.text('Доставка'));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.search), findsOneWidget);
@@ -391,6 +393,28 @@ void main() {
     expect(dropdown, findsNothing);
     expect(find.text('27'), findsOneWidget);
     expect(find.text('75 мин'), findsOneWidget);
+    Future<void> chooseLift(String option) async {
+      final picker = find.byType(DropdownButton<int>);
+      await tester.ensureVisible(picker);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(option).last);
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Не выбрано'), findsOneWidget);
+    expect(find.text('Выберите, нужен ли подъём'), findsOneWidget);
+    await tester.tap(find.text('Выберите, нужен ли подъём'));
+    await tester.pumpAndSettle();
+    expect(find.text('Не выбрано').hitTestable(), findsOneWidget);
+    await chooseLift('Нужен подъём · 50 ₽');
+    expect(find.text('Выберите, нужен ли подъём'), findsNothing);
+    expect(find.text('Подъём × 1'), findsOneWidget);
+    expect(find.text('100 ₽'), findsOneWidget);
+    await chooseLift('Без подъёма');
+    expect(find.text('Выберите, нужен ли подъём'), findsNothing);
+    expect(find.text('Подъём × 1'), findsNothing);
+    await chooseLift('Нужен подъём · 50 ₽');
     expect(find.text('50 ₽'), findsWidgets);
     await tester.enterText(find.byType(TextField).first, 'Лес');
     await tester.pumpAndSettle();
@@ -401,6 +425,8 @@ void main() {
     await tester.tap(find.text('Самовывоз'));
     await tester.pumpAndSettle();
     expect(find.text('Точка'), findsOneWidget);
+    expect(find.text('Подъём × 1'), findsNothing);
+    expect(find.text('Подъём'), findsNothing);
     expect(find.text('Город и улица'), findsNothing);
     expect(find.text('Комментарий к заказу'), findsOneWidget);
   });

@@ -11,12 +11,23 @@ import {loyaltyItems} from './delivery-discounts.js';
 import {iikoRead,submitCashDelivery} from './providers.js';
 
 const tenant='unagi',brandId='unagi-1',method='unagi-1-cash';
+const liftProduct='2362c534-dc2a-49e4-a2a5-841caeff426a';
+export const liftPriceMinor=5000;
+export function liftService(mode,requested,stops){
+  if(!requested)return null;
+  need(mode==='delivery',400,'Подъём доступен только при доставке');
+  need(!stops.some(s=>s.productId===liftProduct&&s.balance<1),409,'Подъём временно недоступен');
+  return {
+    item:{type:'Product',productId:liftProduct,positionId:id(),amount:1,price:liftPriceMinor/100},
+    line:{id:liftProduct,productId:liftProduct,name:'Подъем',quantity:1,unitPriceMinor:liftPriceMinor,totalMinor:liftPriceMinor,sum:liftPriceMinor}
+  };
+}
 const input=z.object({
   branchId:z.enum(['point-1','point-2','point-3']),revision:z.number().int().positive(),
   items:catalogItems,mode:z.enum(['pickup','delivery']),totalMinor:z.number().int().positive().max(100000000),
   addressId:z.string().regex(/^[a-f0-9]{16}$/).optional(),flat:z.string().trim().max(20).optional(),
   cutlery:z.number().int().min(0).max(10),comment:z.string().trim().max(250).optional(),
-  methodId:z.literal(method).optional(),
+  methodId:z.literal(method).optional(),lift:z.boolean().optional(),
   scheduledAt:z.string().datetime({offset:true}).optional(),key:z.string().uuid()
 }).strict();
 const eligible=(config,customer,branch)=>branch==='point-1'&&!!customer&&config.liveOrders===true;
@@ -95,7 +106,12 @@ export async function prepare(db,config,customer,channel,raw){
       items.push({type:'Product',productId:d.service,positionId:d.servicePosition||id(),amount:1,price:d.baseFeeMinor/100});
     }else need(!fee,409,'Отсутствует услуга доставки');
   }
-  const total=estimate.subtotalMinor+fee;
+  const lift=liftService(x.mode,x.lift,stops);
+  if(lift){
+    need(!items.some(i=>i.productId===liftProduct),400,'Подъём уже добавлен');
+    items.push(lift.item);
+  }
+  const total=estimate.subtotalMinor+fee+(lift?.line.sum??0);
   need(total===x.totalMinor,409,'Сумма изменилась. Проверьте корзину ещё раз.');
   const sum=items.reduce((s,i)=>s+i.price*i.amount+(i.modifiers||[]).reduce((a,m)=>a+m.price*m.amount,0),0);
   need(Math.abs(sum*100-discountMinor-total)<0.001&&items.every(i=>(i.modifiers||[]).every(m=>Math.abs(m.price*100-Math.round(m.price*100))<0.001)),409,'Не удалось сверить сумму заказа');
@@ -113,6 +129,7 @@ export async function prepare(db,config,customer,channel,raw){
     comment:x.comment||'',cutlery:x.cutlery},config.key);
   const data={guestDetails,estimatedAt:minutes?Date.now()+minutes*60000:null,brandName:brand.data.name,branchName:p.name,organizationId,terminalGroupId,fulfillment:x.mode,
     methodName:'Наличные',deliveryFeeMinor:fee,deliveryDiscountMinor:discountMinor,lines:estimate.lines.map(l=>({...l,productId:l.id,sum:l.totalMinor}))};
+  if(lift)data.lines.push(lift.line);
   if(planned)Object.assign(data,{preorder:true,promisedAt:planned.at,estimatedAt:planned.at,scheduledAt:x.scheduledAt});
   return {total,data,minutes,credentials,body:{organizationId,terminalGroupId,createOrderSettings:{checkStopList:true},order}};
 }

@@ -5,7 +5,20 @@ import {seal,id} from '../src/security.js';
 import {normalizeMenu} from '../src/menu-publication.js';
 import {paymentMappingId} from '../src/payment-mappings.js';
 import {checkStopList} from '../src/checkout-check.js';
-import {appPayments,place,prepare,openNow,schedule} from '../src/cash-pilot.js';
+import {liftService,liftPriceMinor,appPayments,place,prepare,openNow,schedule} from '../src/cash-pilot.js';
+
+test('lift is one receipt item and one matching iiko product only for delivery',()=>{
+  assert.equal(liftService('delivery',undefined,[]),null);
+  assert.equal(liftService('delivery',false,[]),null);
+  assert.throws(()=>liftService('pickup',true,[]),/доставке/);
+  const {item,line}=liftService('delivery',true,[]);
+  assert.equal(item.amount,1);
+  assert.equal(line.quantity,1);
+  assert.equal(line.productId,item.productId);
+  assert.equal(line.sum,liftPriceMinor);
+  assert.equal(item.price*100,line.sum);
+  assert.throws(()=>liftService('delivery',true,[{productId:item.productId,balance:0}]),/недоступен/);
+});
 
 test('only app mappings for the branch are shown and online payments cannot become cash',async()=>{
   const point={id:'point-1',data:{brandId:'unagi-1',organizationId:'org',acceptingOrders:true,modes:{pickup:true,delivery:true}}};
