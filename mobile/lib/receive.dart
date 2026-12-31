@@ -102,9 +102,19 @@ class _ReceiveState extends State<Receive> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 12),
-        const Text(
-          'Подъём',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        Row(
+          children: [
+            CustomPaint(
+              key: const ValueKey('lift-icon'),
+              size: const Size.square(30),
+              painter: _LiftIcon(Theme.of(context).colorScheme.onSurface),
+            ),
+            const SizedBox(width: 9),
+            const Text(
+              'Подъём',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+          ],
         ),
         DropdownButtonHideUnderline(
           child: DropdownButton<int>(
@@ -404,6 +414,26 @@ class _ReceiveState extends State<Receive> {
     }
   }
 
+  int leadMinutes(Json point, Json? quote) => pickup == true
+      ? point['pickupMinutes'] ?? 30
+      : quote!['delivery']['minutes'];
+
+  Widget receiveClock(Json? quote) => FutureBuilder<Json>(
+    future: config,
+    builder: (_, snapshot) {
+      final target = pickup == true ? branch : quote?['delivery']?['branchId'];
+      final point = (snapshot.data?['branches'] as List?)
+          ?.where((b) => b['id'] == target)
+          .firstOrNull;
+      return _ReceiveClock(
+        planned: planned,
+        minutes: point == null ? null : leadMinutes(point, quote),
+        opening: point?['opening'] ?? '00:00',
+        closing: point?['closing'] ?? '00:00',
+      );
+    },
+  );
+
   Future<void> chooseTime(Json? deliveryQuote) async {
     final target = pickup == true
         ? branch
@@ -421,9 +451,7 @@ class _ReceiveState extends State<Receive> {
       if (point['modes']?['scheduled'] != true) {
         throw Problem('Эта точка не принимает предзаказы.');
       }
-      final minutes = pickup == true
-          ? point['pickupMinutes'] ?? 30
-          : deliveryQuote!['delivery']['minutes'];
+      final minutes = leadMinutes(point, deliveryQuote);
       final choice = await showModalBottomSheet<DateTime>(
         context: context,
         useSafeArea: true,
@@ -709,7 +737,12 @@ class _ReceiveState extends State<Receive> {
     );
   }
 
-  Widget block(String label, String value, Widget content) => panel(
+  Widget block(
+    String label,
+    String value,
+    Widget content, {
+    Widget? trailing,
+  }) => panel(
     Column(
       key: anchors.putIfAbsent(label, () => GlobalKey()),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -720,7 +753,7 @@ class _ReceiveState extends State<Receive> {
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Row(
               children: [
-                Flexible(
+                Expanded(
                   flex: 3,
                   child: Text(
                     label,
@@ -730,18 +763,23 @@ class _ReceiveState extends State<Receive> {
                     ),
                   ),
                 ),
-                if (value.isEmpty)
-                  const Spacer()
-                else
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      value,
-                      textAlign: TextAlign.end,
-                      style: Theme.of(context).textTheme.bodySmall,
+                if (trailing != null)
+                  trailing
+                else ...[
+                  if (value.isNotEmpty)
+                    Expanded(
+                      flex: 2,
+                      child: Text(
+                        value,
+                        textAlign: TextAlign.end,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ),
+                  Icon(
+                    section == label ? Icons.expand_less : Icons.expand_more,
+                    key: ValueKey('arrow-$label'),
                   ),
-                Icon(section == label ? Icons.expand_less : Icons.expand_more),
+                ],
               ],
             ),
           ),
@@ -866,50 +904,27 @@ class _ReceiveState extends State<Receive> {
                     _ => 'Проверить заказ',
                   };
             return Scaffold(
-              appBar: AppBar(
-                centerTitle: true,
-                title: Image.asset('assets/unagi-logo.png', height: 34),
-                actions: [
-                  if (!pending)
-                    PopupMenuButton<int>(
-                      tooltip: 'Действия с корзиной',
-                      icon: const Icon(Icons.more_horiz),
-                      itemBuilder: (_) => [
-                        const PopupMenuItem(
-                          value: 1,
-                          child: Text('Очистить корзину'),
-                        ),
-                      ],
-                      onSelected: (_) async {
-                        if (await confirmAction(
-                              context,
-                              'Очистить корзину?',
-                              'Очистить',
-                            ) &&
-                            context.mounted) {
-                          cart.lines.clear();
-                          widget.save?.call();
-                          Navigator.pop(context);
-                        }
-                      },
-                    ),
-                ],
-              ),
               body: SafeArea(
                 bottom: false,
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+                child: _BasketBody(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Корзина ',
-                            style: TextStyle(
-                              fontSize: 32,
-                              fontWeight: FontWeight.bold,
+                          const SizedBox(width: 56),
+                          const Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                'Корзина ',
+                                style: TextStyle(
+                                  fontSize: 32,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                             ),
                           ),
                           Text(
@@ -1163,6 +1178,7 @@ class _ReceiveState extends State<Receive> {
                                 ),
                               ],
                             ),
+                            trailing: receiveClock(data),
                           ),
                           block('Оплата', payment, paymentOptions(data)),
 
@@ -1294,12 +1310,220 @@ class _ReceiveState extends State<Receive> {
   );
 }
 
+class _LiftIcon extends CustomPainter {
+  const _LiftIcon(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 32, size.height / 32);
+    final pen = Paint()
+      ..color = color
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = 1.8
+      ..style = PaintingStyle.stroke;
+    canvas.drawPath(
+      Path()
+        ..moveTo(2, 30)
+        ..lineTo(13, 30)
+        ..lineTo(13, 24)
+        ..lineTo(24, 24)
+        ..lineTo(24, 18)
+        ..lineTo(30, 18),
+      pen,
+    );
+    canvas.drawCircle(const Offset(16, 4), 2.65, Paint()..color = color);
+    canvas.drawPath(
+      Path()
+        ..moveTo(13, 9)
+        ..lineTo(10, 17)
+        ..lineTo(7, 22)
+        ..lineTo(3, 26)
+        ..moveTo(10, 17)
+        ..lineTo(18, 16)
+        ..lineTo(19, 21)
+        ..moveTo(5, 15)
+        ..lineTo(7, 10)
+        ..lineTo(13, 9)
+        ..lineTo(17, 12)
+        ..lineTo(24, 6),
+      pen..strokeWidth = 2.7,
+    );
+    pen.strokeWidth = 1.6;
+    canvas.drawPath(
+      Path()
+        ..moveTo(23, 9)
+        ..cubicTo(23, 4, 27, 4, 27, 9),
+      pen,
+    );
+    canvas.drawRRect(
+      RRect.fromLTRBR(21.5, 9, 29, 15, const Radius.circular(1.2)),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LiftIcon old) => color != old.color;
+}
+
+class _BasketBody extends StatelessWidget {
+  const _BasketBody({required this.child, required this.padding});
+  final Widget child;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      SingleChildScrollView(padding: padding, child: child),
+      Positioned(
+        top: 8,
+        left: 12,
+        child: Material(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          shape: const CircleBorder(),
+          elevation: 2,
+          clipBehavior: Clip.antiAlias,
+          child: const BackButton(),
+        ),
+      ),
+    ],
+  );
+}
+
 const _moscow = Duration(hours: 3);
 String _two(int n) => n.toString().padLeft(2, '0');
 String _clock(DateTime t) => '${_two(t.hour)}:${_two(t.minute)}';
 String _slotLabel(DateTime instant) {
   final t = instant.toUtc().add(_moscow);
   return '${_two(t.day)}.${_two(t.month)} · ${_clock(t)}';
+}
+
+bool _isOpen(DateTime t, String a, String b) {
+  final h = _clock(t);
+  return a.compareTo(b) < 0
+      ? h.compareTo(a) >= 0 && h.compareTo(b) < 0
+      : h.compareTo(a) >= 0 || h.compareTo(b) < 0;
+}
+
+DateTime _firstSlot(DateTime now, int minutes, String opening, String closing) {
+  final step = const Duration(minutes: 10).inMicroseconds;
+  DateTime roundUp(DateTime t) => DateTime.fromMicrosecondsSinceEpoch(
+    ((t.microsecondsSinceEpoch + step - 1) ~/ step) * step,
+    isUtc: true,
+  );
+  final lead = Duration(minutes: minutes);
+  final earliest = roundUp(now.add(lead));
+  if (!_isOpen(now, opening, closing) || !_isOpen(earliest, opening, closing)) {
+    final parts = opening.split(':');
+    var start = DateTime.utc(
+      now.year,
+      now.month,
+      now.day,
+      int.parse(parts.first),
+      int.parse(parts.last),
+    );
+    if (start.isBefore(now)) start = start.add(const Duration(days: 1));
+    return roundUp(start.add(lead));
+  }
+  return earliest;
+}
+
+class _ReceiveClock extends StatefulWidget {
+  const _ReceiveClock({
+    required this.planned,
+    required this.minutes,
+    required this.opening,
+    required this.closing,
+  });
+  final DateTime? planned;
+  final int? minutes;
+  final String opening, closing;
+  @override
+  State<_ReceiveClock> createState() => _ReceiveClockState();
+}
+
+class _ReceiveClockState extends State<_ReceiveClock> {
+  Timer? refresh;
+  @override
+  void initState() {
+    super.initState();
+    schedule();
+  }
+
+  void schedule() {
+    final now = DateTime.now();
+    refresh = Timer(Duration(seconds: 60 - now.second), () {
+      setState(() {});
+      schedule();
+    });
+  }
+
+  @override
+  void dispose() {
+    refresh?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now().toUtc().add(_moscow);
+    final t =
+        widget.planned?.toUtc().add(_moscow) ??
+        (widget.minutes == null
+            ? null
+            : _firstSlot(now, widget.minutes!, widget.opening, widget.closing));
+    final theme = Theme.of(context);
+    Widget cell(String key, int? n) => Container(
+      key: ValueKey(key),
+      width: 40,
+      height: 40,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      padding: const EdgeInsets.all(4),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          n == null ? '––' : _two(n),
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 21),
+        ),
+      ),
+    );
+    return Semantics(
+      button: true,
+      hint: 'Изменить время получения',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (t != null &&
+              (widget.planned != null || !DateUtils.isSameDay(now, t)))
+            Text(
+              '${_two(t.day)}.${_two(t.month)}',
+              style: theme.textTheme.bodySmall,
+            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              cell('receive-hour', t?.hour),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4),
+                child: Text(
+                  ':',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+                ),
+              ),
+              cell('receive-minute', t?.minute),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _OrderTime extends StatefulWidget {
@@ -1320,27 +1544,9 @@ class _OrderTimeState extends State<_OrderTime> {
   // Keep Moscow calendar fields independent of the handset's time zone.
   DateTime get now => DateTime.now().toUtc().add(_moscow);
   DateTime get earliest => now.add(Duration(minutes: widget.minutes));
-  bool open(DateTime t) {
-    final a = widget.opening, b = widget.closing, h = _clock(t);
-    return a.compareTo(b) < 0
-        ? h.compareTo(a) >= 0 && h.compareTo(b) < 0
-        : h.compareTo(a) >= 0 || h.compareTo(b) < 0;
-  }
-
-  DateTime firstSlot() {
-    final min = earliest;
-    var t = DateTime.utc(
-      min.year,
-      min.month,
-      min.day,
-      min.hour,
-      (min.minute ~/ 10 + 1) * 10,
-    );
-    for (int i = 0; i < 144 && !open(t); i++) {
-      t = t.add(const Duration(minutes: 10));
-    }
-    return t;
-  }
+  bool open(DateTime t) => _isOpen(t, widget.opening, widget.closing);
+  DateTime firstSlot() =>
+      _firstSlot(now, widget.minutes, widget.opening, widget.closing);
 
   late final first = firstSlot();
   late DateTime value = widget.initial?.add(_moscow) ?? first;

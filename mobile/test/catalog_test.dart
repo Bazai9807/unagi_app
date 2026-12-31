@@ -69,6 +69,7 @@ void main() {
                   'id': 'a',
                   'opening': '00:00',
                   'closing': '00:00',
+                  'pickupMinutes': 47,
                   'appPayments': [
                     {
                       'id': 'unagi-1-cash',
@@ -105,6 +106,9 @@ void main() {
         await t.pumpAndSettle();
       }
 
+      expect(find.byType(AppBar), findsNothing);
+      expect(find.byIcon(Icons.more_horiz), findsNothing);
+      final backPosition = t.getCenter(find.byType(BackButton));
       await tap(find.byIcon(Icons.add).first);
       expect(cart.total, 39800);
       expect(find.text('Соус сырный'), findsOneWidget);
@@ -119,13 +123,35 @@ void main() {
       expect(saves, 2);
       await tap(find.text('Самовывоз'));
       await tap(find.text('Точка'));
-      await tap(find.text('Выберите время'));
+      final hours = find.byKey(const ValueKey('receive-hour'));
+      final minutes = find.byKey(const ValueKey('receive-minute'));
+      expect(t.getSize(hours), const Size(40, 40));
+      expect(t.getSize(minutes), const Size(40, 40));
+      expect(find.byKey(const ValueKey('arrow-Когда получить')), findsNothing);
+      expect(
+        t.getTopRight(minutes).dx,
+        t.getTopRight(find.byKey(const ValueKey('arrow-Оплата'))).dx,
+      );
+      await tap(minutes);
       await tap(find.text('Ко времени'));
       final picker = t.widget<CupertinoDatePicker>(
         find.byType(CupertinoDatePicker),
       );
       expect(picker.minuteInterval, 10);
       expect(picker.use24hFormat, isTrue);
+      final lead = picker.initialDateTime.difference(
+        DateTime.now().toUtc().add(const Duration(hours: 3)),
+      );
+      expect(lead.inMinutes, inInclusiveRange(46, 57));
+      expect(
+        find.descendant(
+          of: hours,
+          matching: find.text(
+            picker.initialDateTime.hour.toString().padLeft(2, '0'),
+          ),
+        ),
+        findsOneWidget,
+      );
       picker.onDateTimeChanged(
         picker.initialDateTime.add(const Duration(minutes: 10)),
       );
@@ -142,6 +168,8 @@ void main() {
       );
       await tap(find.text('Наличные'));
       await tap(find.text('Проверить заказ'));
+      expect(t.getCenter(find.byType(BackButton)), backPosition);
+      expect(find.byType(BackButton).hitTestable(), findsOneWidget);
       expect(find.text('Проверить наличие и сумму'), findsOneWidget);
       expect(find.text('597 ₽'), findsOneWidget);
     },
@@ -403,6 +431,10 @@ void main() {
     }
 
     expect(find.text('Не выбрано'), findsOneWidget);
+    expect(
+      tester.getTopRight(find.byKey(const ValueKey('lift-icon'))).dx,
+      lessThan(tester.getTopLeft(find.text('Подъём')).dx),
+    );
     expect(find.text('Выберите, нужен ли подъём'), findsOneWidget);
     await tester.tap(find.text('Выберите, нужен ли подъём'));
     await tester.pumpAndSettle();
