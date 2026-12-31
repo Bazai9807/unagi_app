@@ -233,6 +233,33 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('Only classic pepperoni uses the bundled silent animation', (
+    tester,
+  ) async {
+    const classic = 'fd4d23ab-84ee-476f-baac-2c242cac3500';
+    for (final (id, reduced) in [
+      (classic, true),
+      ('other', false),
+      (classic, false),
+    ]) {
+      final item = Dish({...dish('1', 'a'), 'productId': id});
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: reduced),
+            child: Details(item, null, key: ValueKey((id, reduced))),
+          ),
+        ),
+      );
+      if (id != classic || reduced) {
+        expect(find.byType(Film), findsNothing);
+      } else {
+        final film = tester.widget<Film>(find.byType(Film));
+        expect(film.url, 'assets/pepperoni.mp4');
+        expect(film.asset && film.silent, isTrue);
+      }
+    }
+  });
   testWidgets('Required extras can be inspected on a compact screen', (
     tester,
   ) async {

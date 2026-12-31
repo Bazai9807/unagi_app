@@ -275,7 +275,12 @@ class _DetailsState extends State<Details> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (dish.video.isEmpty)
+              if (dish.video.isEmpty &&
+                  dish.data['productId'] ==
+                      'fd4d23ab-84ee-476f-baac-2c242cac3500' &&
+                  !MediaQuery.disableAnimationsOf(context))
+                Film('assets/pepperoni.mp4', asset: true, poster: dish.photo)
+              else if (dish.video.isEmpty)
                 photo(dish.photo, width: 1080)
               else
                 Film(dish.video, silent: false, poster: frame(dish.video)),

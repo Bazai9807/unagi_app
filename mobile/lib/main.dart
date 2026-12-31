@@ -206,10 +206,12 @@ class Film extends StatefulWidget {
     this.end,
     this.silent = true,
     this.poster = '',
+    this.asset = false,
   });
   final String url, poster;
   final VoidCallback? end;
   final bool silent;
+  final bool asset;
   @override
   State<Film> createState() => _FilmState();
 }
@@ -219,13 +221,16 @@ class _FilmState extends State<Film> {
   late bool silent = widget.silent;
   bool ready = false;
   void check() {
+    if (widget.asset && video.value.hasError && mounted && ready) {
+      setState(() => ready = false);
+    }
     if (video.value.isCompleted || video.value.hasError) widget.end?.call();
   }
 
   @override
   void initState() {
     super.initState();
-    video = widget.end != null
+    video = widget.asset || widget.end != null
         ? VideoPlayerController.asset(widget.url)
         : VideoPlayerController.networkUrl(Uri.parse(widget.url));
     play();
@@ -236,11 +241,11 @@ class _FilmState extends State<Film> {
       await video.initialize();
       if (!mounted) return;
       video.addListener(check);
-      await video.setLooping(widget.end == null);
+      await video.setLooping(widget.end == null && !widget.asset);
       await video.setVolume(silent ? 0 : 1);
       if (!mounted) return;
       await video.play();
-      if (mounted) setState(() => ready = true);
+      if (mounted && !video.value.hasError) setState(() => ready = true);
     } catch (_) {
       if (mounted) widget.end?.call();
     }
