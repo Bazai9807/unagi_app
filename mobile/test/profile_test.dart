@@ -73,7 +73,26 @@ void main() {
         inInclusiveRange(630, 680),
       );
       final panel = find.byType(TrackingBar);
-      expect(t.getTopLeft(panel).dy, 50);
+      expect(t.getSize(panel).width, 360);
+      expect(t.getTopLeft(find.text('Готов')).dy, greaterThan(44));
+      final background =
+          t
+                  .widget<DecoratedBox>(
+                    find
+                        .descendant(
+                          of: panel,
+                          matching: find.byType(DecoratedBox),
+                        )
+                        .first,
+                  )
+                  .decoration
+              as BoxDecoration;
+      expect(background.color, orange);
+      expect(
+        background.borderRadius,
+        const BorderRadius.vertical(bottom: appCorner),
+      );
+      expect(t.getTopLeft(panel), Offset.zero);
       expect(
         t.getBottomLeft(panel).dy,
         lessThan(t.getTopLeft(find.byTooltip('Профиль')).dy),
@@ -97,7 +116,7 @@ void main() {
       expect(find.byTooltip('Позвонить курьеру'), findsOneWidget);
       await t.drag(find.byType(TrackingBar), const Offset(0, -200));
       await t.pumpAndSettle();
-      expect(t.getTopLeft(panel).dy, 50);
+      expect(t.getTopLeft(panel), Offset.zero);
       expect(
         t.getBottomLeft(panel).dy,
         lessThan(t.getTopLeft(find.byType(TextField)).dy),

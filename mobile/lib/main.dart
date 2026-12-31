@@ -1227,10 +1227,10 @@ class _StoreState extends State<Store> {
                 ),
               if (hasOrder)
                 Positioned(
-                  top: safe.top + 6,
-                  left: 10,
-                  right: 10,
-                  height: orderHeight - 6,
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: headerBottom,
                   child: const TrackingBar(),
                 ),
               if (cart.lines.isNotEmpty &&
