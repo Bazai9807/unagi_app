@@ -38,6 +38,7 @@ class LocalBasket extends Basket {
   @override
   Future<Json> delivery(String address) async => {
     'delivery': {
+      'branchId': 'a',
       'branchName': 'Точка с длинным названием на улице Шамиля Джикаева',
       'minutes': 75,
     },
@@ -133,7 +134,7 @@ void main() {
         t.getTopRight(find.byKey(const ValueKey('arrow-Оплата'))).dx,
       );
       await tap(minutes);
-      await tap(find.text('Ко времени'));
+      expect(find.text('Ко времени'), findsOneWidget);
       final picker = t.widget<CupertinoDatePicker>(
         find.byType(CupertinoDatePicker),
       );
@@ -430,7 +431,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    expect(find.text('Не выбрано'), findsOneWidget);
+    expect(find.text('Подъём'), findsOneWidget);
     expect(
       tester.getTopRight(find.byKey(const ValueKey('lift-icon'))).dx,
       lessThan(tester.getTopLeft(find.text('Подъём')).dx),
@@ -438,11 +439,20 @@ void main() {
     expect(find.text('Выберите, нужен ли подъём'), findsOneWidget);
     await tester.tap(find.text('Выберите, нужен ли подъём'));
     await tester.pumpAndSettle();
-    expect(find.text('Не выбрано').hitTestable(), findsOneWidget);
+    expect(find.byType(DropdownButton<int>).hitTestable(), findsOneWidget);
     await chooseLift('Нужен подъём · 50 ₽');
     expect(find.text('Выберите, нужен ли подъём'), findsNothing);
     expect(find.text('Подъём × 1'), findsOneWidget);
     expect(find.text('100 ₽'), findsOneWidget);
+    await tester.tap(find.text('Выберите время'));
+    await tester.pumpAndSettle();
+    expect(find.text('Эта точка не принимает предзаказы.'), findsOneWidget);
+    expect(find.byType(CupertinoDatePicker), findsNothing);
+    await tester.tap(find.text('Как можно скорее'));
+    await tester.pumpAndSettle();
+    expect(find.text('Выберите способ оплаты'), findsOneWidget);
+    await chooseLift('Не выбрано');
+    expect(find.text('Подъём'), findsOneWidget);
     await chooseLift('Без подъёма');
     expect(find.text('Выберите, нужен ли подъём'), findsNothing);
     expect(find.text('Подъём × 1'), findsNothing);

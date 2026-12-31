@@ -97,51 +97,44 @@ class _ReceiveState extends State<Receive> {
       : 'Без подъёма';
 
   Widget liftChoice() => panel(
-    Column(
+    Row(
       key: anchors.putIfAbsent('Подъём', () => GlobalKey()),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            CustomPaint(
-              key: const ValueKey('lift-icon'),
-              size: const Size.square(30),
-              painter: _LiftIcon(Theme.of(context).colorScheme.onSurface),
-            ),
-            const SizedBox(width: 9),
-            const Text(
-              'Подъём',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-          ],
+        CustomPaint(
+          key: const ValueKey('lift-icon'),
+          size: const Size.square(30),
+          painter: _LiftIcon(Theme.of(context).colorScheme.onSurface),
         ),
-        DropdownButtonHideUnderline(
-          child: DropdownButton<int>(
-            isExpanded: true,
-            value: lift == null
-                ? 0
-                : lift!
-                ? 1
-                : 2,
-            items: [
-              const DropdownMenuItem(value: 0, child: Text('Не выбрано')),
-              DropdownMenuItem(
-                value: 1,
-                enabled: liftPrice != null,
-                child: Text(
-                  liftPrice == null
-                      ? 'Нужен подъём · нет цены'
-                      : 'Нужен подъём · ${price(liftPrice!)}',
+        const SizedBox(width: 9),
+        Expanded(
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<int>(
+              isExpanded: true,
+              hint: const Text('Подъём'),
+              value: lift == null
+                  ? null
+                  : lift!
+                  ? 1
+                  : 2,
+              items: [
+                const DropdownMenuItem(value: 0, child: Text('Не выбрано')),
+                DropdownMenuItem(
+                  value: 1,
+                  enabled: liftPrice != null,
+                  child: Text(
+                    liftPrice == null
+                        ? 'Нужен подъём · нет цены'
+                        : 'Нужен подъём · ${price(liftPrice!)}',
+                  ),
                 ),
-              ),
-              const DropdownMenuItem(value: 2, child: Text('Без подъёма')),
-            ],
-            onChanged: (v) => setState(() {
-              lift = v == 0 ? null : v == 1;
-              notice = '';
-              section = '';
-            }),
+                const DropdownMenuItem(value: 2, child: Text('Без подъёма')),
+              ],
+              onChanged: (v) => setState(() {
+                lift = v == null || v == 0 ? null : v == 1;
+                notice = '';
+                section = '';
+              }),
+            ),
           ),
         ),
       ],
@@ -434,46 +427,63 @@ class _ReceiveState extends State<Receive> {
     },
   );
 
+  bool choosingTime = false;
   Future<void> chooseTime(Json? deliveryQuote) async {
+    if (choosingTime) return;
+    FocusScope.of(context).unfocus();
     final target = pickup == true
         ? branch
         : deliveryQuote?['delivery']?['branchId'];
     if (target == null) {
       show(pickup == true ? 'Точка самовывоза' : 'Адрес');
+      setState(
+        () => notice = pickup == true
+            ? 'Сначала выберите точку самовывоза'
+            : 'Сначала выберите адрес и дождитесь расчёта доставки',
+      );
       return;
     }
     try {
+      choosingTime = true;
+      final currentDelivery = delivery;
+      final currentMode = pickup;
       final cfg = await config;
-      if (!mounted || section != 'Когда получить') return;
+      if (!mounted ||
+          currentMode != pickup ||
+          currentDelivery != delivery ||
+          (pickup == true && branch != target)) {
+        return;
+      }
       final point = (cfg['branches'] as List).firstWhere(
         (b) => b['id'] == target,
       );
-      if (point['modes']?['scheduled'] != true) {
-        throw Problem('Эта точка не принимает предзаказы.');
-      }
+      final scheduled = point['modes']?['scheduled'] == true;
       final minutes = leadMinutes(point, deliveryQuote);
-      final choice = await showModalBottomSheet<DateTime>(
+      final choice = await showModalBottomSheet<Object>(
         context: context,
         useSafeArea: true,
         isScrollControlled: true,
         showDragHandle: true,
         builder: (_) => _OrderTime(
+          scheduled: scheduled,
           minutes: minutes,
-          opening: point['opening'],
-          closing: point['closing'],
+          opening: point['opening'] ?? '00:00',
+          closing: point['closing'] ?? '00:00',
           initial: planned,
         ),
       );
       if (mounted && choice != null) {
         setState(() {
-          planned = choice;
-          time = _slotLabel(choice);
+          planned = choice is DateTime ? choice : null;
+          time = choice is DateTime ? _slotLabel(choice) : asap;
           section = '';
           notice = '';
         });
       }
     } catch (e) {
       if (mounted) setState(() => notice = message(e));
+    } finally {
+      choosingTime = false;
     }
   }
 
@@ -742,13 +752,14 @@ class _ReceiveState extends State<Receive> {
     String value,
     Widget content, {
     Widget? trailing,
+    VoidCallback? onTap,
   }) => panel(
     Column(
       key: anchors.putIfAbsent(label, () => GlobalKey()),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         InkWell(
-          onTap: () => show(section == label ? '' : label),
+          onTap: onTap ?? () => show(section == label ? '' : label),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Row(
@@ -1146,38 +1157,8 @@ class _ReceiveState extends State<Receive> {
                           block(
                             'Когда получить',
                             time,
-                            Column(
-                              children: [
-                                ListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  leading: const Icon(Icons.bolt_outlined),
-                                  title: const Text(asap),
-                                  trailing: Icon(
-                                    time == asap
-                                        ? Icons.check_circle
-                                        : Icons.circle_outlined,
-                                  ),
-                                  onTap: () => setState(() {
-                                    planned = null;
-                                    time = asap;
-                                    section = '';
-                                    notice = '';
-                                  }),
-                                ),
-                                ListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  leading: const Icon(Icons.schedule),
-                                  title: const Text('Ко времени'),
-                                  subtitle: Text(
-                                    planned == null
-                                        ? 'Выбрать дату и время'
-                                        : time,
-                                  ),
-                                  trailing: const Icon(Icons.chevron_right),
-                                  onTap: () => chooseTime(data),
-                                ),
-                              ],
-                            ),
+                            const SizedBox.shrink(),
+                            onTap: () => chooseTime(data),
                             trailing: receiveClock(data),
                           ),
                           block('Оплата', payment, paymentOptions(data)),
@@ -1287,6 +1268,8 @@ class _ReceiveState extends State<Receive> {
                                         check.data == cart.total
                                     ? checkout
                                     : null)
+                              : next == 'Когда получить'
+                              ? () => chooseTime(data)
                               : () => show(next),
                           label: Text(title),
                           icon: const Icon(Icons.arrow_forward),
@@ -1527,7 +1510,9 @@ class _ReceiveClockState extends State<_ReceiveClock> {
 }
 
 class _OrderTime extends StatefulWidget {
+  final bool scheduled;
   const _OrderTime({
+    required this.scheduled,
     required this.minutes,
     required this.opening,
     required this.closing,
@@ -1594,54 +1579,67 @@ class _OrderTimeState extends State<_OrderTime> {
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.calendar_today_outlined),
-              title: Text(
-                MaterialLocalizations.of(context).formatFullDate(value),
-              ),
-              trailing: const Icon(Icons.expand_more),
-              onTap: calendar,
+              leading: const Icon(Icons.bolt_outlined),
+              title: const Text(_ReceiveState.asap),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.pop(context, _ReceiveState.asap),
             ),
-            SizedBox(
-              height: 190,
-              child: CupertinoDatePicker(
-                mode: CupertinoDatePickerMode.time,
-                use24hFormat: true,
-                minuteInterval: 10,
-                initialDateTime: initial,
-                onDateTimeChanged: (t) => setState(
-                  () => value = DateTime.utc(
-                    value.year,
-                    value.month,
-                    value.day,
-                    t.hour,
-                    t.minute,
+            if (!widget.scheduled)
+              const Text('Эта точка не принимает предзаказы.')
+            else ...[
+              const Divider(),
+              const Text('Ко времени'),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.calendar_today_outlined),
+                title: Text(
+                  MaterialLocalizations.of(context).formatFullDate(value),
+                ),
+                trailing: const Icon(Icons.expand_more),
+                onTap: calendar,
+              ),
+              SizedBox(
+                height: 190,
+                child: CupertinoDatePicker(
+                  mode: CupertinoDatePickerMode.time,
+                  use24hFormat: true,
+                  minuteInterval: 10,
+                  initialDateTime: initial,
+                  onDateTimeChanged: (t) => setState(
+                    () => value = DateTime.utc(
+                      value.year,
+                      value.month,
+                      value.day,
+                      t.hour,
+                      t.minute,
+                    ),
                   ),
                 ),
               ),
-            ),
-            Text(
-              'Время московское · ${widget.opening}–${widget.closing}',
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 10),
-            if (error != null)
               Text(
-                error,
+                'Время московское · ${widget.opening}–${widget.closing}',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
-            FilledButton(
-              onPressed: error != null
-                  ? null
-                  : () {
-                      if (value.isBefore(earliest)) {
-                        setState(() {});
-                        return;
-                      }
-                      Navigator.pop(context, value.subtract(_moscow));
-                    },
-              child: Text('Выбрать · ${_clock(value)}'),
-            ),
+              const SizedBox(height: 10),
+              if (error != null)
+                Text(
+                  error,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              FilledButton(
+                onPressed: error != null
+                    ? null
+                    : () {
+                        if (value.isBefore(earliest)) {
+                          setState(() {});
+                          return;
+                        }
+                        Navigator.pop(context, value.subtract(_moscow));
+                      },
+                child: Text('Выбрать · ${_clock(value)}'),
+              ),
+            ],
           ],
         ),
       ),
