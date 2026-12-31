@@ -143,21 +143,53 @@ test('logout revokes server session immediately',async()=>{
   const headers=await login('operator@unagi.local');assert.equal((await req(headers,'POST','/api/auth/logout')).statusCode,200);assert.equal((await req(headers,'GET','/api/auth/me')).statusCode,401);
 });
 
-test('guest segments respect tenant and owner permissions',async()=>{
-  const url='/api/admin/unagi/guest-segments?segment=new&page=1';
-  // Keep the segment client independent of the shared portal rate limit.
-  const getSegments=headers=>app.inject({headers,url,remoteAddress:'192.0.2.18'});
-  const uid=id(),phone='+70000001234';
-  await db.query("INSERT INTO customers(id,tenant_id,phone_hash,phone_encrypted) VALUES($1,'unagi',$1,$2)",[uid,seal(phone,config.key)]);
+test('guest directory merges contacts, syncs only new ones and protects settings',async()=>{
+  const base='/api/admin/unagi/guest-segments';
+  const send=(headers,path='',method='GET',payload)=>app.inject({headers,url:base+path,method,payload,remoteAddress:'192.0.2.18'});
+  const search=async body=>{
+    const r=await send(owner,'/search','POST',body);
+    assert.equal(r.statusCode,200,r.body);return r.json();
+  };
+  const {syncGuests}=await import('../src/guest-segments.js');
+  const {keyedHash}=await import('../src/security.js');
+  const uid=id(),phone='+70000001234',p2='+70000001235',hash=p=>keyedHash(p,config.key);
+  const a=id(),b=id();
+  await db.query("INSERT INTO customers(id,tenant_id,phone_hash,phone_encrypted) VALUES($1,'unagi',$2,$3)",[uid,hash(phone),seal(phone,config.key)]);
   try{
-    for(const headers of [owner,platform]){
-      const result=await getSegments(headers);
-      assert.equal(result.statusCode,200,result.body);
-      assert.ok(result.json().guests.some(g=>g.phone===phone&&g.orders===0));
-      assert.ok(result.json().counts.new>=1);
+    await db.query("DELETE FROM guest_sync WHERE tenant_id='unagi'");
+    for(const [oid,p] of [[a,phone],[b,p2]]){
+      const data={source:'iiko-import',phoneHash:hash(p),guestDetails:seal({phone:p,name:'Guest'},config.key),fulfillment:'pickup',lines:[{name:'Pizza'}]};
+      await db.query(`INSERT INTO orders(id,tenant_id,brand_id,branch_id,idempotency_key,request_hash,status,payment_status,mode,data,total)
+        VALUES($1,'unagi','unagi-1','branch',$1,'hash','closed','paid','live',$2,12300)`,[oid,JSON.stringify(data)]);
     }
-    for(const headers of [operator,other])assert.equal((await getSegments(headers)).statusCode,403);
-  }finally{await db.query('DELETE FROM customers WHERE id=$1',[uid]);}
+    assert.equal((await search({number:p2})).count,0);
+    await syncGuests(db);
+    const result=await search({number:phone});
+    assert.equal(result.count,1);assert.ok(result.guests[0].registered&&result.guests[0].iiko);
+    const definition={match:'all',rules:[{field:'registered',value:false},{field:'product',value:'pizz'},{field:'total',op:'gte',value:123},{field:'days',op:'lte',value:1}]};
+    const guests=await search({definition,number:p2});
+    assert.equal(guests.count,1);assert.equal(guests.guests[0].phone,p2);
+    const settings='/sync/settings';
+    assert.equal((await send(owner,settings)).statusCode,403);
+    assert.equal((await send(owner,settings,'PUT',{minutes:5})).statusCode,403);
+    assert.equal((await send(platform,settings)).json().minutes,15);
+    assert.equal((await send(platform,settings,'PUT',{minutes:5})).statusCode,200);
+    await syncGuests(db);assert.equal((await send(platform,settings)).json().added,2);
+    for(const h of [other,operator])assert.equal((await send(h,'/search','POST',{})).statusCode,403);
+    const imported=await send(owner,'/import','POST',[{name:'A',phone:p2},{name:'B',phone:'+70000001236'}]);
+    assert.deepEqual(imported.json(),{added:1,existing:1,invalid:0});
+    const saved=await send(owner,'','POST',{name:'Test',definition});
+    assert.equal(saved.statusCode,200,saved.body);
+    const path='/'+saved.json().id;
+    assert.equal((await send(platform,path,'PUT',{name:'Test2',definition,revision:1})).statusCode,200);
+    assert.equal((await send(owner,path+'?revision=1','DELETE')).statusCode,409);
+    assert.equal((await send(owner,path+'?revision=2','DELETE')).statusCode,200);
+  }finally{
+    await db.query('DELETE FROM orders WHERE id IN ($1,$2)',[a,b]);
+    await db.query("DELETE FROM iiko_guests WHERE tenant_id='unagi' AND phone_hash IN ($1,$2,$3)",[hash(phone),hash(p2),hash('+70000001236')]);
+    await db.query('DELETE FROM customers WHERE id=$1',[uid]);
+    await db.query("DELETE FROM guest_sync WHERE tenant_id='unagi'");
+  }
 });
 
 test('business owner can filter preorders only within their business',async()=>{

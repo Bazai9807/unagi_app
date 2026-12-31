@@ -1,32 +1,169 @@
 import {z} from 'zod';
-import {one} from './db.js';
-import {unseal} from './security.js';
+import {one,rows} from './db.js';
+import {id,keyedHash,phone,need,seal,unseal} from './security.js';
+import {audit} from './audit.js';
 
-const query=z.object({segment:z.enum(['all','new','regular','inactive']),page:z.coerce.number().int().min(1).max(1000000)});
-export function registerGuestSegments(app,db,config){
-  app.get('/api/admin/:tenant/guest-segments',async req=>{
-    const tenant=await app.scope(req,['owner']);
-    const {segment,page}=query.parse(req.query);
-    const result=await one(db,`WITH stats AS (
-      SELECT c.id,count(o.id)::int AS orders,max(o.created_at) AS last_order
-      FROM customers c LEFT JOIN orders o ON o.customer_id=c.id AND o.tenant_id=c.tenant_id
-        AND o.mode='live' AND o.status IN ('closed','delivered')
-      WHERE c.tenant_id=$1 GROUP BY c.id
-    ), guests AS (
-      SELECT *,last_order<now()-interval '30 days' AS inactive FROM stats
-    ), selected AS (
-      SELECT * FROM guests WHERE $2='all' OR ($2='new' AND orders=0)
-        OR ($2='regular' AND orders>=3) OR ($2='inactive' AND inactive)
-      ORDER BY last_order DESC NULLS LAST,id LIMIT 20 OFFSET $3
-    )
-    SELECT json_build_object('all',count(*),'new',count(*) FILTER(WHERE orders=0),
-      'regular',count(*) FILTER(WHERE orders>=3),'inactive',count(*) FILTER(WHERE inactive)) AS counts,
-      (SELECT json_agg(json_build_object('orders',s.orders,'last',s.last_order,'phone',c.phone_encrypted,'profile',c.profile_encrypted)
-        ORDER BY s.last_order DESC NULLS LAST,s.id) FROM selected s JOIN customers c ON c.id=s.id AND c.tenant_id=$1) AS guests
-    FROM guests`,[tenant,segment,(page-1)*20]);
-    return {counts:result.counts,guests:(result.guests||[]).map(g=>{
-      const profile=g.profile?unseal(g.profile,config.key):{};
-      return {orders:g.orders,last:g.last,name:[profile.firstName,profile.lastName].filter(Boolean).join(' '),phone:unseal(g.phone,config.key)};
-    })};
+const metrics={orders:'orders',total:'total/100.0',average:'average/100.0',days:'days',delivery:'delivery',pickup:'pickup',cancelled:'cancelled',recent:'recent'};
+const operators={gte:'>=',lte:'<=',eq:'='};
+const rule=z.union([
+  z.object({field:z.enum(Object.keys(metrics)),op:z.enum(Object.keys(operators)),value:z.number().min(0).max(1e10)}),
+  z.object({field:z.enum(['registered','iiko']),value:z.boolean()}),
+  z.object({field:z.enum(['branch','product','payment','brand']),value:z.string().trim().min(1).max(180)}),
+  z.object({field:z.enum(['first','last']),op:z.enum(['gte','lte','eq']),value:z.string().date()})
+]);
+const definition=z.object({match:z.enum(['all','any']),rules:z.array(rule).min(1).max(20)});
+const segment=z.object({name:z.string().trim().min(1).max(80),definition,revision:z.number().int().positive().optional()});
+const options=z.object({
+  page:z.coerce.number().int().positive().max(1000000).default(1),
+  registered:z.enum(['yes','no','']).default(''),number:z.string().max(30).default(''),
+  sort:z.enum(['last','orders','total','average','first']).default('last'),
+  definition:definition.optional()
+});
+
+export async function syncGuests(db){
+  await db.transaction(async tx=>{
+    await tx.query('INSERT INTO guest_sync(tenant_id) SELECT id FROM tenants ON CONFLICT DO NOTHING');
+    const due=await rows(tx,`SELECT tenant_id FROM guest_sync WHERE last_run IS NULL OR
+      last_run+minutes*interval '1 minute'<=now() FOR UPDATE SKIP LOCKED`);
+    for(const {tenant_id:t} of due){
+      await tx.query(`WITH fresh AS (UPDATE iiko_guests SET visible=true WHERE tenant_id=$1 AND NOT visible RETURNING 1)
+        UPDATE guest_sync SET last_run=now(),added=(SELECT count(*) FROM fresh) WHERE tenant_id=$1`,[t]);
+    }
   });
+}
+
+async function directory(db,t,input,key){
+  const q=options.parse(input),args=[t];
+  const bind=v=>{args.push(v);return '$'+args.length;};
+  const filters=[];
+  if(q.registered)filters.push(q.registered==='yes'?'registered':'NOT registered');
+  if(q.number)filters.push('g.phone_hash='+bind(keyedHash(phone(q.number),key)));
+  if(q.definition){
+    const checks=q.definition.rules.map(r=>{
+      const v=bind(r.value);
+      if(Object.hasOwn(metrics,r.field))return metrics[r.field]+operators[r.op]+v+'::numeric';
+      if(['registered','iiko'].includes(r.field))return r.field+'='+v+'::boolean';
+      if(['first','last'].includes(r.field))return '('+r.field+"_order AT TIME ZONE 'Europe/Moscow')::date"+operators[r.op]+v+'::date';
+      const condition={
+        branch:'o.branch_id='+v,brand:'o.brand_id='+v,
+        payment:"o.data->>'methodName'="+v,
+        product:`EXISTS(SELECT 1 FROM jsonb_array_elements(o.data->'lines') l WHERE strpos(lower(l->>'name'),lower(${v}::text))>0)`
+      }[r.field];
+      return `EXISTS(SELECT 1 FROM history o WHERE o.h=g.phone_hash AND o.done AND ${condition})`;
+    });
+    filters.push('('+checks.join(q.definition.match==='all'?' AND ':' OR ')+')');
+  }
+  const sort={last:'last_order',first:'first_order',orders:'orders',total:'total',average:'average'}[q.sort];
+  const result=await one(db,`WITH history AS (
+    SELECT coalesce(c.phone_hash,o.data->>'phoneHash') AS h,o.created_at,o.total,o.branch_id,o.brand_id,o.data,
+      o.status IN ('closed','delivered','completed') AS done,o.status
+    FROM orders o LEFT JOIN customers c ON c.tenant_id=o.tenant_id AND c.id=o.customer_id
+    WHERE o.tenant_id=$1 AND o.mode='live'
+  ), stats AS (
+    SELECT h,count(*) FILTER(WHERE done)::int AS orders,
+      coalesce(sum(total) FILTER(WHERE done),0) AS total,coalesce(avg(total) FILTER(WHERE done),0) AS average,
+      max(created_at) FILTER(WHERE done) AS last_order,min(created_at) FILTER(WHERE done) AS first_order,
+      floor(extract(epoch FROM now()-max(created_at) FILTER(WHERE done))/86400) AS days,
+      count(*) FILTER(WHERE status='cancelled') AS cancelled,
+      count(*) FILTER(WHERE done AND created_at>=now()-interval '30 days') AS recent,
+      count(*) FILTER(WHERE done AND data->>'fulfillment'='delivery') AS delivery,
+      count(*) FILTER(WHERE done AND data->>'fulfillment'='pickup') AS pickup
+    FROM history WHERE h IS NOT NULL GROUP BY h
+  ), directory AS (
+    SELECT coalesce(c.phone_hash,i.phone_hash) AS phone_hash,c.id IS NOT NULL AS registered,i.phone_hash IS NOT NULL AS iiko,
+      c.profile_encrypted,c.phone_encrypted,i.imported_contact
+    FROM (SELECT * FROM customers WHERE tenant_id=$1) c FULL JOIN
+      (SELECT * FROM iiko_guests WHERE tenant_id=$1 AND visible) i ON c.phone_hash=i.phone_hash
+  ), combined AS (
+    SELECT d.*,coalesce(s.orders,0) orders,coalesce(total,0) total,coalesce(average,0) average,
+      first_order,last_order,days,coalesce(delivery,0) delivery,coalesce(pickup,0) pickup,
+      coalesce(cancelled,0) cancelled,coalesce(recent,0) recent
+    FROM directory d LEFT JOIN stats s ON s.h=d.phone_hash
+  ), filtered AS (
+    SELECT * FROM combined g WHERE ${filters.join(' AND ')||'true'}
+  ), selected AS (
+    SELECT * FROM filtered ORDER BY ${sort} DESC NULLS LAST,phone_hash LIMIT 20 OFFSET ${bind((q.page-1)*20)}
+  )
+  SELECT (SELECT count(*)::int FROM filtered) AS count,(SELECT count(*)::int FROM combined) AS overall,
+    (SELECT count(*)::int FROM combined WHERE registered) AS registered,
+    (SELECT json_agg(x ORDER BY ${sort} DESC NULLS LAST,phone_hash) FROM (
+      SELECT s.*,(SELECT o.data->>'guestDetails' FROM orders o WHERE o.tenant_id=$1 AND o.mode='live'
+        AND o.data->>'phoneHash'=s.phone_hash AND o.data->>'guestDetails' IS NOT NULL
+        ORDER BY o.created_at DESC LIMIT 1) AS contact FROM selected s
+    ) x) AS guests`,args);
+  result.guests=(result.guests||[]).map(g=>{
+    const read=v=>v?unseal(v,key):{};
+    const profile=read(g.profile_encrypted),order=read(g.contact),csv=read(g.imported_contact);
+    return {name:[profile.firstName,profile.lastName].filter(Boolean).join(' ')||order.name||csv.name||'',
+      phone:g.phone_encrypted?read(g.phone_encrypted):order.phone||csv.phone||'',
+      registered:g.registered,iiko:g.iiko,orders:g.orders,total:g.total,average:Math.round(g.average),last:g.last_order,first:g.first_order};
+  });
+  return result;
+}
+
+export function registerGuestSegments(app,db,config){
+  const base='/api/admin/:tenant/guest-segments';
+  const scope=req=>app.scope(req,['owner']);
+  app.post(base+'/search',async req=>directory(db,await scope(req),req.body,config.key));
+  app.get(base,async req=>{
+    const t=await scope(req);
+    return {segments:await rows(db,'SELECT id,name,revision,definition FROM guest_segments WHERE tenant_id=$1 ORDER BY name',[t]),
+      sync:await one(db,'SELECT last_run,added FROM guest_sync WHERE tenant_id=$1',[t])};
+  });
+  app.post(base,async req=>{
+    const t=await scope(req),b=segment.parse(req.body);
+    const saved=await one(db,`INSERT INTO guest_segments(tenant_id,id,name,definition) VALUES($1,$2,$3,$4)
+      ON CONFLICT DO NOTHING RETURNING id`,[t,id(),b.name,JSON.stringify(b.definition)]);
+    need(saved,409,'Сегмент с таким названием уже есть');
+    return saved;
+  });
+  app.put(base+'/:id',async req=>{
+    const t=await scope(req),b=segment.parse(req.body);
+    try{
+      const saved=await one(db,`UPDATE guest_segments SET name=$3,definition=$4,revision=revision+1
+        WHERE tenant_id=$1 AND id=$2 AND revision=$5 RETURNING id`,[t,z.string().uuid().parse(req.params.id),b.name,JSON.stringify(b.definition),b.revision]);
+      need(saved,409,'Сегмент изменён. Обновите список');return saved;
+    }catch(e){if(e.code==='23505')need(false,409,'Название уже занято');throw e;}
+  });
+  app.delete(base+'/:id',async req=>{
+    const t=await scope(req);
+    const deleted=await one(db,'DELETE FROM guest_segments WHERE tenant_id=$1 AND id=$2 AND revision=$3 RETURNING id',
+      [t,z.string().uuid().parse(req.params.id),z.coerce.number().int().positive().parse(req.query.revision)]);
+    need(deleted,409,'Сегмент изменён. Обновите список');return deleted;
+  });
+  app.post(base+'/import',async req=>{
+    const t=await scope(req);
+    const batch=z.array(z.object({name:z.string().max(200),phone:z.string().max(40)})).min(1).max(500).parse(req.body);
+    const contacts=new Map();
+    let invalid=0;
+    for(const entry of batch){
+      let p;
+      try{p=phone(entry.phone);}catch{invalid++;continue;}
+      contacts.set(keyedHash(p,config.key),seal({phone:p,name:entry.name.trim()},config.key));
+    }
+    const added=await rows(db,`INSERT INTO iiko_guests(tenant_id,phone_hash,imported_contact,visible)
+      SELECT $1,k,v,true FROM unnest($2::text[],$3::text[]) AS data(k,v)
+      ON CONFLICT DO NOTHING RETURNING 1`,[t,[...contacts.keys()],[...contacts.values()]]);
+    return {added:added.length,invalid,existing:batch.length-invalid-added.length};
+  });
+  const settings=base+'/sync/settings';
+  app.get(settings,async req=>{
+    const t=await app.scope(req,[]);
+    return await one(db,'SELECT minutes,last_run,added FROM guest_sync WHERE tenant_id=$1',[t])||{minutes:15};
+  });
+  app.put(settings,async req=>{
+    const t=await app.scope(req,[]),minutes=z.number().int().min(1).max(1440).parse(req.body.minutes);
+    return db.transaction(async tx=>{
+      await tx.query(`INSERT INTO guest_sync(tenant_id,minutes) VALUES($1,$2)
+        ON CONFLICT(tenant_id) DO UPDATE SET minutes=excluded.minutes`,[t,minutes]);
+      await audit(tx,t,req.user.id,'guest-sync.interval',t,{minutes});
+      return {minutes};
+    });
+  });
+  if(config.production){
+    let task;
+    const run=()=>{task??=syncGuests(db).catch(()=>app.log.error('Guest directory sync failed')).finally(()=>{task=null;});};
+    const timer=setInterval(run,30000);timer.unref();run();
+    app.addHook('onClose',async()=>{clearInterval(timer);await task;});
+  }
 }
