@@ -40,6 +40,12 @@ void main() {
       {...order, 'mode': 'pickup', 'status': 'ready'},
     ];
     await t.pumpAndSettle();
+    expect(find.text('Готов к выдаче'), findsOneWidget);
+    final text = find.text('Готов к выдаче');
+    final start = t.getCenter(text);
+    await t.drag(find.byType(TrackingBar), const Offset(-200, 0));
+    await t.pumpAndSettle();
+    expect(t.getCenter(text), start);
     expect(find.byIcon(Icons.storefront_outlined), findsOneWidget);
     expect(find.byIcon(Icons.phone_outlined), findsNothing);
   });

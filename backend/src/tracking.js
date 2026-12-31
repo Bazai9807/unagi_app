@@ -69,7 +69,8 @@ export function registerTracking(app,db,config,apply){
 }
 
 export async function syncTracking(db,config,apply){
-  const all=await rows(db,selection+` AND ${active} AND o.created_at>now()-interval '48 hours' ORDER BY o.created_at DESC`);
+  const all=await rows(db,selection+` AND ${active} AND (o.created_at>now()-interval '48 hours'
+    OR (o.data->>'promisedAt')::bigint BETWEEN $1 AND $2) ORDER BY o.created_at DESC`,[Date.now()-86400000,Date.now()+86400000]);
   const batches=new Map();
   for(const row of all){
     const key=JSON.stringify([row.tenant_id,row.brand_id,row.data.organizationId]);

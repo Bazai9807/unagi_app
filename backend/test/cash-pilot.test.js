@@ -1,3 +1,4 @@
+import {kitchenStatus} from '../src/cash-pilot.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {database,insert,one} from '../src/db.js';
@@ -20,6 +21,17 @@ test('lift is one receipt item and one matching iiko product only for delivery',
   assert.throws(()=>liftService('delivery',true,[{productId:item.productId,balance:0}]),/недоступен/);
 });
 
+test('pickup needs kitchen completion for the whole order',()=>{
+  const ready={status:'CookingCompleted'}, cooking={status:'CookingStarted'};
+  const order={...cooking,items:[ready,cooking]};
+  assert.equal(kitchenStatus(order,'pickup'),'preparing');
+  assert.equal(kitchenStatus({...order,items:[]},'pickup'),'preparing');
+  assert.equal(kitchenStatus({...order,items:[ready]},'pickup'),'ready');
+  assert.equal(kitchenStatus({...order,items:[ready]},'delivery'),'preparing');
+  assert.equal(kitchenStatus({...order,whenCookingCompleted:'2026-12-31 12:44:00'},'pickup'),'ready');
+  assert.equal(kitchenStatus({status:'Waiting'},'pickup'),'ready');
+  assert.equal(kitchenStatus({status:'Closed',items:[ready]},'pickup'),'closed');
+});
 test('only app mappings for the branch are shown and online payments cannot become cash',async()=>{
   const point={id:'point-1',data:{brandId:'unagi-1',organizationId:'org',acceptingOrders:true,modes:{pickup:true,delivery:true}}};
   const methods=['cash','card','sbp','qr','manual'].map(type=>({id:'unagi-1-'+type,data:{type,name:type,enabled:type!=='qr',brandId:'unagi-1'}}));
@@ -32,6 +44,7 @@ test('only app mappings for the branch are shown and online payments cannot beco
   assert(!appPayments(point,methods,mappings,false).some(x=>x.available));
   assert.deepEqual(appPayments({...point,id:'point-2'},methods,mappings,true),[]);
 });
+
 
 test('preorders use Moscow time, branch rules, lead time and ten-minute slots',()=>{
   const p={timezone:'Europe/Moscow',opening:'10:00',closing:'23:00',modes:{scheduled:true}};

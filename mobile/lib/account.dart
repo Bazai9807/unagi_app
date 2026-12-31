@@ -15,6 +15,48 @@ Future<void> external(BuildContext context, Uri uri) async {
   }
 }
 
+// Session-only cache. No card numbers or order details written to disk.
+final profileCache = _ProfileCache();
+
+class _ProfileCache {
+  final values = <String, Json>{};
+  final requests = <String, Future<Json>>{};
+  void clear() {
+    values.clear();
+    requests.clear();
+  }
+
+  Future<Json> read(String path) {
+    final owner = bearer;
+    return requests.putIfAbsent(path, () async {
+      try {
+        final data = await api(
+          path,
+          path == 'orders/history' ? {'before': null} : null,
+        );
+        if (owner != bearer) throw Problem('Сессия изменена');
+        values[path] = data;
+        return data;
+      } finally {
+        if (owner == bearer) requests.remove(path);
+      }
+    });
+  }
+
+  Future<void> warm() async {
+    if (bearer == null) return;
+    await Future.wait(
+      ['auth/me', 'auth/card', 'orders/history'].map((path) async {
+        try {
+          await read(path);
+        } catch (_) {
+          /* Retry on opening the profile. */
+        }
+      }),
+    );
+  }
+}
+
 class Account extends StatefulWidget {
   const Account({super.key, this.menu});
   final Catalog? menu;
@@ -33,6 +75,8 @@ class _AccountState extends State<Account> {
   @override
   void initState() {
     super.initState();
+    guest = profileCache.values['auth/me'];
+    card = profileCache.values['auth/card'];
     run(load);
   }
 
@@ -40,9 +84,10 @@ class _AccountState extends State<Account> {
     await tracker.ready;
     if (bearer != null) {
       try {
-        guest = await api('auth/me');
+        guest = await profileCache.read('auth/me');
       } on Problem catch (e) {
         if (e.status != 401) rethrow;
+        guest = card = null;
         await tracker.clear();
       }
     }
@@ -51,9 +96,9 @@ class _AccountState extends State<Account> {
     } else {
       if (mounted) setState(() {});
       try {
-        card = await api('auth/card');
+        card = await profileCache.read('auth/card');
       } catch (_) {
-        card = {'available': false};
+        card ??= {'available': false};
       }
     }
   }
@@ -134,6 +179,7 @@ class _AccountState extends State<Account> {
     timer?.cancel();
     challenge = null;
     await vault.write(key: 'session', value: result['token']);
+    profileCache.clear();
     bearer = result['token'];
     unawaited(tracker.syncIcon());
     unawaited(tracker.firstPermission(login: true));
@@ -199,7 +245,6 @@ class _AccountState extends State<Account> {
       body: ListView(
         padding: const EdgeInsets.all(18),
         children: [
-          if (busy) const LinearProgressIndicator(),
           if (error.isNotEmpty)
             Padding(
               padding: const EdgeInsets.all(12),

@@ -138,6 +138,16 @@ export async function prepare(db,config,customer,channel,raw){
   return {total,data,minutes,credentials,body:{organizationId,terminalGroupId,createOrderSettings:{checkStopList:true},order}};
 }
 
+export function kitchenStatus(order,mode){
+  const status=states[order?.status];
+  if(mode!=='pickup'||status!=='preparing')return status;
+  const items=(order.items||[]).filter(i=>!i.deleted);
+  const completed=order.whenCookingCompleted;
+  if(completed&&Number.isFinite(Date.parse(completed))&&Date.parse(completed)>0)return 'ready';
+  if(items.length&&items.every(i=>['CookingCompleted','Served'].includes(i.status)))return 'ready';
+  return status;
+}
+
 export async function reconcile(db,config,row){
   if(row.status!=='sending')return result(row);
   const {organizationId}=row.data;
@@ -151,7 +161,7 @@ export async function reconcile(db,config,row){
     await db.query("UPDATE orders SET updated_at=now() WHERE id=$1 AND status='sending'",[row.id]);
     return result(row);
   }
-  const status=found.creationStatus==='Error'?'rejected':found.creationStatus==='Success'&&states[found.order?.status];
+  const status=found.creationStatus==='Error'?'rejected':found.creationStatus==='Success'&&kitchenStatus(found.order,row.data.fulfillment);
   if(!status){
     await db.query("UPDATE orders SET updated_at=now() WHERE id=$1 AND status='sending'",[row.id]);
     return result(row);

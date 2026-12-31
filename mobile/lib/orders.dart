@@ -41,6 +41,7 @@ class Tracker extends ValueNotifier<List<Json>> {
         }
       }
     } catch (_) {}
+    unawaited(profileCache.warm());
     unawaited(syncIcon());
     try {
       await plugin.initialize(
@@ -130,6 +131,7 @@ class Tracker extends ValueNotifier<List<Json>> {
   }
 
   Future<void> clear() async {
+    profileCache.clear();
     bearer = null;
     unawaited(syncIcon());
     value = [];
@@ -144,7 +146,9 @@ class Tracker extends ValueNotifier<List<Json>> {
   void start() {
     refresh();
     timer?.cancel();
-    timer = Timer.periodic(const Duration(seconds: 22), (_) => refresh());
+    timer = Timer.periodic(const Duration(seconds: 11), (timer) {
+      if (value.isNotEmpty || timer.tick.isEven) refresh();
+    });
   }
 
   void stop() => timer?.cancel();
@@ -214,28 +218,26 @@ String destination(Json o) => o['mode'] == 'pickup'
     ? 'Самовывоз · ${o['branch'] ?? ''}'
     : o['address'] ?? o['branch'] ?? 'Доставка';
 
-class TrackingBar extends StatefulWidget {
+class TrackingBar extends StatelessWidget {
   const TrackingBar({super.key, this.progress = 1});
   final double progress;
-  @override
-  State<TrackingBar> createState() => _TrackingBarState();
-}
-
-class _TrackingBarState extends State<TrackingBar> {
-  double x = 0;
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<List<Json>>(
     valueListenable: tracker,
     builder: (_, rows, child) {
       if (rows.isEmpty) return const SizedBox.shrink();
       final o = rows.first;
-      final step = stage(o['status']);
+      final step = o['mode'] == 'pickup' && o['status'] == 'ready'
+          ? 2
+          : stage(o['status']);
       final courier = o['courierPhone'] as String?;
       final pickup = o['mode'] == 'pickup';
       final stale = o['stale'] == true;
       final due = o['due'];
       final status = stale
           ? 'Статус уточняется'
+          : pickup && o['status'] == 'ready'
+          ? 'Готов к выдаче'
           : states[o['status']] ?? 'Уточняем';
       final canCall =
           o['mode'] == 'delivery' &&
@@ -249,176 +251,148 @@ class _TrackingBarState extends State<TrackingBar> {
         pickup ? Icons.storefront_outlined : Icons.delivery_dining,
         Icons.done_all,
       ];
-      return AnimatedSlide(
-        offset: Offset(x, 0),
-        duration: const Duration(milliseconds: 220),
-        child: GestureDetector(
-          onHorizontalDragEnd: (d) => setState(
-            () => x = x != 0
-                ? 0
-                : (d.primaryVelocity ?? 0) < 0
-                ? -.95
-                : .95,
+      return GestureDetector(
+        onTap: () => profile(context),
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.light.copyWith(
+            statusBarColor: Colors.transparent,
           ),
-          onTap: () {
-            if (x != 0) {
-              setState(() => x = 0);
-            } else {
-              profile(context);
-            }
-          },
-          child: AnnotatedRegion<SystemUiOverlayStyle>(
-            value: SystemUiOverlayStyle.light.copyWith(
-              statusBarColor: Colors.transparent,
-            ),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: orange,
-                borderRadius: BorderRadius.vertical(
-                  top: appCorner * (1 - widget.progress),
-                  bottom: appCorner * widget.progress,
-                ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: orange,
+              borderRadius: BorderRadius.vertical(
+                top: appCorner * (1 - progress),
+                bottom: appCorner * progress,
               ),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  14,
-                  MediaQuery.viewPaddingOf(context).top * widget.progress + 16,
-                  12,
-                  8 +
-                      MediaQuery.viewPaddingOf(context).bottom *
-                          (1 - widget.progress),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+            ),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                14,
+                MediaQuery.viewPaddingOf(context).top * progress + 16,
+                12,
+                8 + MediaQuery.viewPaddingOf(context).bottom * (1 - progress),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            status,
+                            style: TextStyle(
+                              color: white,
+                              fontSize: 20,
+                              height: 1.15,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -.45,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (!stale && due is int)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 6),
+                          child: Text(
+                            'К ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(due)).format(context)}',
+                            style: TextStyle(
+                              color: white,
+                              fontSize: 15,
+                              height: 1.15,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      Icon(Icons.chevron_right_rounded, size: 20, color: white),
+                    ],
+                  ),
+                  Text(
+                    '№ ${o['number']}  ·  ${destination(o)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: white, fontSize: 13, height: 1.2),
+                  ),
+                  SizedBox(
+                    height: 48,
+                    child: Row(
                       children: [
                         Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              status,
-                              style: TextStyle(
-                                color: white,
-                                fontSize: 20,
-                                height: 1.15,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -.45,
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (!stale && due is int)
-                          Padding(
-                            padding: const EdgeInsets.only(left: 6),
-                            child: Text(
-                              'К ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(due)).format(context)}',
-                              style: TextStyle(
-                                color: white,
-                                fontSize: 15,
-                                height: 1.15,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        Icon(
-                          Icons.chevron_right_rounded,
-                          size: 20,
-                          color: white,
-                        ),
-                      ],
-                    ),
-                    Text(
-                      '№ ${o['number']}  ·  ${destination(o)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: white, fontSize: 13, height: 1.2),
-                    ),
-                    SizedBox(
-                      height: 48,
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Semantics(
-                              label: 'Этап ${step + 1} из 4',
-                              child: Row(
-                                children: [
-                                  for (final (i, icon) in icons.indexed) ...[
-                                    if (i > 0)
-                                      Expanded(
-                                        child: AnimatedContainer(
-                                          duration: const Duration(
-                                            milliseconds: 320,
-                                          ),
-                                          height: 3,
-                                          color: i <= step
-                                              ? white
-                                              : Colors.white38,
+                          child: Semantics(
+                            label: 'Этап ${step + 1} из 4',
+                            child: Row(
+                              children: [
+                                for (final (i, icon) in icons.indexed) ...[
+                                  if (i > 0)
+                                    Expanded(
+                                      child: AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 320,
                                         ),
-                                      ),
-                                    AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 260,
-                                      ),
-                                      width: 28,
-                                      height: 28,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: i == step
+                                        height: 3,
+                                        color: i <= step
                                             ? white
-                                            : i < step
-                                            ? Colors.white30
-                                            : Colors.white12,
-                                        boxShadow: i == step
-                                            ? [
-                                                BoxShadow(
-                                                  color: Colors.white24,
-                                                  spreadRadius: 4,
-                                                ),
-                                              ]
-                                            : null,
-                                      ),
-                                      child: Icon(
-                                        icon,
-                                        size: 17,
-                                        color: i == step
-                                            ? orange
-                                            : i < step
-                                            ? white
-                                            : Colors.white70,
+                                            : Colors.white38,
                                       ),
                                     ),
-                                  ],
+                                  AnimatedContainer(
+                                    duration: const Duration(milliseconds: 260),
+                                    width: 28,
+                                    height: 28,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: i == step
+                                          ? white
+                                          : i < step
+                                          ? Colors.white30
+                                          : Colors.white12,
+                                      boxShadow: i == step
+                                          ? [
+                                              BoxShadow(
+                                                color: Colors.white24,
+                                                spreadRadius: 4,
+                                              ),
+                                            ]
+                                          : null,
+                                    ),
+                                    child: Icon(
+                                      icon,
+                                      size: 17,
+                                      color: i == step
+                                          ? orange
+                                          : i < step
+                                          ? white
+                                          : Colors.white70,
+                                    ),
+                                  ),
                                 ],
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (canCall)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 6),
+                            child: IconButton.filledTonal(
+                              style: IconButton.styleFrom(
+                                backgroundColor: white,
+                                foregroundColor: orange,
+                              ),
+                              tooltip: 'Позвонить курьеру',
+                              icon: const Icon(Icons.phone_outlined, size: 21),
+                              onPressed: () => external(
+                                context,
+                                Uri(scheme: 'tel', path: courier),
                               ),
                             ),
                           ),
-                          if (canCall)
-                            Padding(
-                              padding: const EdgeInsets.only(left: 6),
-                              child: IconButton.filledTonal(
-                                style: IconButton.styleFrom(
-                                  backgroundColor: white,
-                                  foregroundColor: orange,
-                                ),
-                                tooltip: 'Позвонить курьеру',
-                                icon: const Icon(
-                                  Icons.phone_outlined,
-                                  size: 21,
-                                ),
-                                onPressed: () => external(
-                                  context,
-                                  Uri(scheme: 'tel', path: courier),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -444,6 +418,13 @@ class _HistoryState extends State<History> {
   @override
   void initState() {
     super.initState();
+    final cached = widget.fetch == api
+        ? profileCache.values['orders/history']
+        : null;
+    if (cached != null) {
+      rows = List<Json>.from(cached['orders']);
+      next = cached['next'];
+    }
     load();
   }
 
@@ -462,9 +443,11 @@ class _HistoryState extends State<History> {
         await api('orders/cancel', {'id': cancel});
         unawaited(tracker.refresh());
       }
-      final result = await widget.fetch('orders/history', {
-        'before': more ? next : null,
-      });
+      final result = !more && widget.fetch == api
+          ? await profileCache.read('orders/history')
+          : await widget.fetch('orders/history', {
+              'before': more ? next : null,
+            });
       rows = [if (more) ...rows, ...List<Json>.from(result['orders'])];
       next = result['next'];
       limit = more ? limit + 4 : 4;
@@ -492,7 +475,6 @@ class _HistoryState extends State<History> {
           ),
         ],
       ),
-      if (busy) const LinearProgressIndicator(),
       if (error.isNotEmpty)
         Text(error)
       else if (rows.isEmpty && !busy)

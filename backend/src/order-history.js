@@ -5,7 +5,7 @@ import {one,rows,record} from './db.js';
 import {need,unseal} from './security.js';
 import {event} from './audit.js';
 import {iikoRead,cancellationClient} from './providers.js';
-import {states} from './cash-pilot.js';
+import {states,kitchenStatus} from './cash-pilot.js';
 
 const terminal=['closed','cancelled','rejected'];
 const liveOrder=(reply,row)=>reply?.orders?.find(x=>x.id===row.id&&x.organizationId===row.data.organizationId&&x.creationStatus==='Success')?.order;
@@ -17,7 +17,7 @@ async function credentials(db,config,row){
 }
 
 async function apply(db,row,order,patch={}){
-  const status=states[order?.status];
+  const status=kitchenStatus(order,row.data.fulfillment);
   if(!status||terminal.includes(row.status))return row;
   const confirmed=!!row.data.confirmed||!!order.whenConfirmed||!['unconfirmed','cancelled'].includes(status);
   const promisedAt=fulfillmentTime(order.completeBefore)||row.data.promisedAt||null;

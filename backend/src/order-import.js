@@ -1,7 +1,7 @@
 import {rows,one,record} from './db.js';
 import {phone,keyedHash,unseal,seal} from './security.js';
 import {iikoOrderReader} from './providers.js';
-import {states} from './cash-pilot.js';
+import {states,kitchenStatus} from './cash-pilot.js';
 import {destination,courierContact} from './order-details.js';
 import {fulfillmentTime,changed} from './tracking.js';
 
@@ -15,7 +15,7 @@ export function importedOrder(info,branch,brand,key,start){
   const mode=o.orderType?.orderServiceType==='DeliveryByClient'?'pickup':'delivery';
   const lines=(o.items||[]).filter(i=>!i.deleted).map(i=>({productId:i.product?.id||i.positionId,name:i.product?.name||'Блюдо',quantity:i.amount,sum:minor(i.resultSum??i.cost)??0}));
   const methods=[...new Set((o.payments||[]).map(p=>p.paymentType?.name).filter(Boolean))];
-  return {id:info.id,created:new Date(created).toISOString(),status:states[o.status],total,
+  return {id:info.id,created:new Date(created).toISOString(),status:kitchenStatus(o,mode),total,
     paymentStatus:minor(o.processedPaymentsSum)>=total&&total>0?'paid':'unpaid',
     data:{source:'iiko-import',phoneHash,organizationId:info.organizationId,terminalGroupId:o.terminalGroupId,
       courierContact:courierContact(o,mode,key),
