@@ -347,6 +347,43 @@ void main() {
     expect(find.text('Показать ещё'), findsNothing);
     expect(calls, 2);
   });
+  testWidgets('Receipt marks open orders until closure or cancellation', (
+    t,
+  ) async {
+    for (final status in [
+      'unconfirmed',
+      'accepted',
+      'preparing',
+      'ready',
+      'delivering',
+      'delivered',
+      'closed',
+      'cancelled',
+      'rejected',
+      'transferred',
+    ]) {
+      await t.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: SingleChildScrollView(
+              child: OrderReceipt({
+                'number': 42,
+                'status': status,
+                'total': 10000,
+              }),
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.text('Текущий заказ'),
+        ['closed', 'cancelled', 'rejected', 'transferred'].contains(status)
+            ? findsNothing
+            : findsOneWidget,
+        reason: status,
+      );
+    }
+  });
   testWidgets('Receipt stays visible after tap in a narrow dark profile', (
     t,
   ) async {

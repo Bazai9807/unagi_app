@@ -625,6 +625,16 @@ class OrderReceipt extends StatelessWidget {
     final branch = o['branch']?.toString().trim() ?? '';
     final address = o['address']?.toString().trim() ?? '';
     final discount = o['discount'];
+    final current = const {
+      'sending',
+      'review',
+      'unconfirmed',
+      'accepted',
+      'preparing',
+      'ready',
+      'delivering',
+      'delivered',
+    }.contains(o['status']);
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
       child: PhysicalShape(
@@ -644,6 +654,36 @@ class OrderReceipt extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (current)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: const BoxDecoration(
+                      color: orange,
+                      borderRadius: appCorners,
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.access_time_rounded, color: white, size: 20),
+                        SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Текущий заказ',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 const Text(
                   'UNAGI',
                   textAlign: TextAlign.center,
@@ -668,6 +708,8 @@ class OrderReceipt extends StatelessWidget {
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 if (!pickup && address.isNotEmpty) Text(address, style: note),
+                if (current && o['stale'] == true)
+                  Text('Статус уточняется', style: note),
                 divider,
                 for (final l in o['lines'] ?? [])
                   line(
