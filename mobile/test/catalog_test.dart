@@ -260,6 +260,21 @@ void main() {
       }
     }
   });
+  testWidgets('BBQ photo is bundled only for the BBQ details screen', (
+    tester,
+  ) async {
+    const bbq = 'd7336514-a39c-43ad-a5a3-2d6131f7d64e';
+    for (final id in [bbq, 'other']) {
+      final item = Dish({...dish('1', 'a'), 'productId': id});
+      await tester.pumpWidget(
+        MaterialApp(home: Details(item, null, key: ValueKey(id))),
+      );
+      expect(
+        find.image(const AssetImage('assets/bbq-pizza.png')),
+        id == bbq ? findsOneWidget : findsNothing,
+      );
+    }
+  });
   testWidgets('Required extras can be inspected on a compact screen', (
     tester,
   ) async {

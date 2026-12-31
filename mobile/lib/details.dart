@@ -280,6 +280,14 @@ class _DetailsState extends State<Details> {
                       'fd4d23ab-84ee-476f-baac-2c242cac3500' &&
                   !MediaQuery.disableAnimationsOf(context))
                 Film('assets/pepperoni.mp4', asset: true, poster: dish.photo)
+              else if (dish.video.isEmpty &&
+                  dish.data['productId'] ==
+                      'd7336514-a39c-43ad-a5a3-2d6131f7d64e')
+                Image.asset(
+                  'assets/bbq-pizza.png',
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => photo(dish.photo, width: 1080),
+                )
               else if (dish.video.isEmpty)
                 photo(dish.photo, width: 1080)
               else
