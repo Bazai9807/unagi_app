@@ -1,4 +1,7 @@
-import { createHash } from 'node:crypto';
+import { createHash, X509Certificate } from 'node:crypto';
+import { readFileSync, existsSync } from 'node:fs';
+import { request as httpsRequest } from 'node:https';
+import { rootCertificates } from 'node:tls';
 import { need, equal, Problem } from './security.js';
 
 export async function post(url,body,headers={},signal=AbortSignal.timeout(20000)) {
@@ -26,10 +29,34 @@ export function tbankToken(body,password) {
   return createHash('sha256').update(string).digest('hex');
 }
 export function verifyTbank(body,password){return typeof body.Token==='string'&&equal(body.Token.toLowerCase(),tbankToken(body,password));}
+// Optional trust anchor scoped to the acquiring host. Never extend global TLS trust.
+const bankRoot=new URL('../tbank-root.pem',import.meta.url);
+async function bankPost(method,body){
+  const url='https://securepay.tinkoff.ru/v2/'+method;
+  if(!existsSync(bankRoot))return post(url,body);
+  const ca=new X509Certificate(readFileSync(bankRoot));
+  need(ca.fingerprint256==='D2:6D:2D:02:31:B7:C3:9F:92:CC:73:85:12:BA:54:10:35:19:E4:40:5D:68:B5:BD:70:3E:97:88:CA:8E:CF:31',502,'Проверьте сертификат Т-Банка');
+  return new Promise((resolve,reject)=>{
+    const fail=()=>reject(new Problem(502,'Не удалось подтвердить ответ Т-Банка','provider_unknown'));
+    const req=httpsRequest(url,{method:'POST',ca:[...rootCertificates,ca.toString()],
+      headers:{'content-type':'application/json'},signal:AbortSignal.timeout(20000)},res=>{
+      let raw='';
+      res.setEncoding('utf8');
+      res.on('error',fail);
+      res.on('data',chunk=>{raw+=chunk;if(raw.length>2000000)res.destroy(new Error('response too large'));});
+      res.on('end',()=>{
+        if(res.statusCode!==200)return fail();
+        try{resolve(JSON.parse(raw));}catch{fail();}
+      });
+    });
+    req.on('error',fail);
+    req.end(JSON.stringify(body));
+  });
+}
 export async function tbank(method,body,credentials) {
   need(['Init','GetState','GetQr','Cancel'].includes(method),400,'Метод оплаты не разрешён');
   const request={...body,TerminalKey:credentials.terminalKey};request.Token=tbankToken(request,credentials.password);
-  const result=await post('https://securepay.tinkoff.ru/v2/'+method,request);
+  const result=await bankPost(method,request);
   need(result.Success===true,502,'Т-Банк отклонил запрос','payment_provider_error');return result;
 }
 export async function callcheck(method,body,key) {
