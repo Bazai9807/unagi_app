@@ -385,7 +385,12 @@ class Store extends StatefulWidget {
   State<Store> createState() => _StoreState();
 }
 
-class _StoreState extends State<Store> {
+class _StoreState extends State<Store> with SingleTickerProviderStateMixin {
+  late final sheet = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 290),
+  );
+  bool draggingOrder = false;
   Basket get cart => widget.cart;
   Catalog get menu => cart.menu;
   late final List<ScrollController> scrolls = List.generate(
@@ -427,6 +432,7 @@ class _StoreState extends State<Store> {
     restaurant.removeListener(refreshPoint);
     tracker.removeListener(orderChanged);
     tracker.stop();
+    sheet.dispose();
     activeSection.dispose();
     for (final sc in scrolls) {
       sc.dispose();
@@ -490,6 +496,7 @@ class _StoreState extends State<Store> {
   void expand(bool value) {
     if (menu.covers.isEmpty && !value) return;
     if (!value) focus.unfocus();
+    if (hasOrder) sheet.animateTo(value ? 1 : 0, curve: Curves.easeOutCubic);
     if (mounted && expanded != value) setState(() => expanded = value);
   }
 
@@ -569,6 +576,8 @@ class _StoreState extends State<Store> {
   bool hasOrder = tracker.value.isNotEmpty;
   void orderChanged() {
     if (hasOrder != tracker.value.isNotEmpty) {
+      draggingOrder = false;
+      sheet.value = expanded ? 1 : 0;
       setState(() => hasOrder = tracker.value.isNotEmpty);
     }
     unawaited(checkPending());
@@ -1053,11 +1062,22 @@ class _StoreState extends State<Store> {
         safe = MediaQuery.viewPaddingOf(context);
     rowHeight = (size.width - 10) / 2 + 114;
     final closed = !expanded && menu.covers.isNotEmpty;
-    const foldedHeight = 146.0;
+    final foldedHeight = hasOrder ? orderHeight : 146.0;
+    final travel = math.max(0.0, size.height - safe.bottom - foldedHeight);
     final headerBottom = safe.top + orderHeight;
-    final edge = closed
-        ? math.max(0.0, size.height - safe.bottom - foldedHeight)
-        : headerBottom;
+    final movable = hasOrder && menu.covers.isNotEmpty && query.isEmpty;
+    final coverLayer = menu.covers.isEmpty ? null : hero(safe.top);
+    void finishDrag(double velocity) {
+      draggingOrder = false;
+      expand(
+        velocity.abs() > 250
+            ? velocity < 0
+            : drag.abs() > 24
+            ? drag < 0
+            : sheet.value >= .5,
+      );
+    }
+
     return Scaffold(
       resizeToAvoidBottomInset: false,
       body: Listener(
@@ -1070,7 +1090,7 @@ class _StoreState extends State<Store> {
               scrolls[parent].offset <= 0;
         },
         onPointerMove: (event) {
-          if (!allowClose) return;
+          if (!allowClose || draggingOrder) return;
           if (event.delta.dx.abs() > event.delta.dy.abs() && drag == 0) {
             allowClose = false;
             return;
@@ -1091,165 +1111,225 @@ class _StoreState extends State<Store> {
               expand(true);
             }
           },
-          child: Stack(
-            children: [
-              if (menu.covers.isNotEmpty)
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: size.height - safe.bottom - foldedHeight + 26,
-                  child: hero(headerBottom),
-                ),
-              AnimatedPositioned(
-                key: const ValueKey('menu'),
-                duration: const Duration(milliseconds: 290),
-                curve: Curves.easeOutCubic,
-                left: 0,
-                right: 0,
-                top: edge,
-                height: size.height - headerBottom,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).scaffoldBackgroundColor,
-                    borderRadius: BorderRadius.vertical(
-                      top: closed ? appCorner : Radius.zero,
-                    ),
-                  ),
+          child: AnimatedBuilder(
+            animation: sheet,
+            child: Column(
+              children: [
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onVerticalDragStart: (_) => drag = 0,
+                  onVerticalDragUpdate: (d) => drag += d.delta.dy,
+                  onVerticalDragEnd: (_) {
+                    if (drag < -12) expand(true);
+                    if (drag > 24 && query.isEmpty) expand(false);
+                  },
                   child: Column(
                     children: [
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onVerticalDragStart: (_) => drag = 0,
-                        onVerticalDragUpdate: (d) => drag += d.delta.dy,
-                        onVerticalDragEnd: (_) {
-                          if (drag < -12) expand(true);
-                          if (drag > 24 && query.isEmpty) expand(false);
-                        },
-                        child: Column(
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-                              child: SizedBox(
-                                height: 46,
-                                child: TextField(
-                                  focusNode: focus,
-                                  controller: search,
-                                  onTap: () => expand(true),
-                                  onChanged: (s) => setState(
-                                    () => query = s.trim().toLowerCase(),
-                                  ),
-                                  decoration: InputDecoration(
-                                    filled: true,
-                                    fillColor:
-                                        Theme.of(context).brightness ==
-                                            Brightness.dark
-                                        ? const Color(0xff22252b)
-                                        : const Color(0xffeeeeef),
-                                    hintText: 'Найти любимое блюдо',
-                                    prefixIcon: const Icon(Icons.search),
-                                    suffixIcon: query.isEmpty
-                                        ? null
-                                        : IconButton(
-                                            icon: const Icon(Icons.clear),
-                                            onPressed: () {
-                                              search.clear();
-                                              setState(() => query = '');
-                                              focus.unfocus();
-                                            },
-                                          ),
-                                    contentPadding: EdgeInsets.zero,
-                                    border: OutlineInputBorder(
-                                      borderRadius: appCorners,
-                                      borderSide: BorderSide.none,
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                        child: SizedBox(
+                          height: 46,
+                          child: TextField(
+                            focusNode: focus,
+                            controller: search,
+                            onTap: () => expand(true),
+                            onChanged: (s) =>
+                                setState(() => query = s.trim().toLowerCase()),
+                            decoration: InputDecoration(
+                              filled: true,
+                              fillColor:
+                                  Theme.of(context).brightness ==
+                                      Brightness.dark
+                                  ? const Color(0xff22252b)
+                                  : const Color(0xffeeeeef),
+                              hintText: 'Найти любимое блюдо',
+                              prefixIcon: const Icon(Icons.search),
+                              suffixIcon: query.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      icon: const Icon(Icons.clear),
+                                      onPressed: () {
+                                        search.clear();
+                                        setState(() => query = '');
+                                        focus.unfocus();
+                                      },
                                     ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (query.isEmpty) ...[
-                              strip(
-                                true,
-                                menu.departments.map((e) => e.name).toList(),
-                                parent,
-                              ),
-                              ValueListenableBuilder<int>(
-                                valueListenable: activeSection,
-                                builder: (_, selected, child) => strip(
-                                  false,
-                                  sections.map((s) => s.name).toList(),
-                                  selected,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      Expanded(
-                        child: IgnorePointer(
-                          ignoring: closed,
-                          child: AnimatedOpacity(
-                            opacity: closed ? 0 : 1,
-                            duration: const Duration(milliseconds: 220),
-                            child: RepaintBoundary(
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  Offstage(
-                                    offstage: query.isNotEmpty,
-                                    child: PageView.builder(
-                                      controller: pages,
-                                      itemCount: menu.departments.length,
-                                      onPageChanged: change,
-                                      itemBuilder: (_, i) => department(i),
-                                    ),
-                                  ),
-                                  if (query.isNotEmpty) results(),
-                                ],
+                              contentPadding: EdgeInsets.zero,
+                              border: OutlineInputBorder(
+                                borderRadius: appCorners,
+                                borderSide: BorderSide.none,
                               ),
                             ),
                           ),
                         ),
                       ),
+                      if (query.isEmpty) ...[
+                        strip(
+                          true,
+                          menu.departments.map((e) => e.name).toList(),
+                          parent,
+                        ),
+                        ValueListenableBuilder<int>(
+                          valueListenable: activeSection,
+                          builder: (_, selected, child) => strip(
+                            false,
+                            sections.map((s) => s.name).toList(),
+                            selected,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
-              ),
-              if (!closed)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  height: headerBottom,
-                  child: ColoredBox(
-                    color: Theme.of(context).scaffoldBackgroundColor,
-                  ),
-                ),
-              if (hasOrder)
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: headerBottom,
-                  child: const TrackingBar(),
-                ),
-              if (cart.lines.isNotEmpty &&
-                  MediaQuery.viewInsetsOf(context).bottom == 0)
-                AnimatedPositioned(
-                  duration: const Duration(milliseconds: 290),
-                  curve: Curves.easeOutCubic,
-                  bottom: safe.bottom + (closed ? 156 : 12),
-                  left: 16,
-                  right: 16,
-                  child: Center(
-                    child: FilledButton.icon(
-                      onPressed: basket,
-                      icon: const Icon(Icons.shopping_bag_outlined),
-                      label: Text('Корзина   ${price(cart.total)}'),
+                Expanded(
+                  child: IgnorePointer(
+                    ignoring: closed && !hasOrder,
+                    child: AnimatedOpacity(
+                      opacity: closed && !hasOrder ? 0 : 1,
+                      duration: const Duration(milliseconds: 220),
+                      child: RepaintBoundary(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Offstage(
+                              offstage: query.isNotEmpty,
+                              child: PageView.builder(
+                                controller: pages,
+                                itemCount: menu.departments.length,
+                                onPageChanged: change,
+                                itemBuilder: (_, i) => department(i),
+                              ),
+                            ),
+                            if (query.isNotEmpty) results(),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
-            ],
+              ],
+            ),
+            builder: (_, menuBody) {
+              final progress = menu.covers.isEmpty ? 1.0 : sheet.value;
+              final orderTop = travel * (1 - progress);
+              final panelHeight =
+                  orderHeight +
+                  safe.top * progress +
+                  safe.bottom * (1 - progress);
+              final edge = hasOrder
+                  ? orderTop + panelHeight
+                  : closed
+                  ? travel
+                  : safe.top;
+              return Stack(
+                children: [
+                  if (coverLayer != null)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: size.height - safe.bottom - foldedHeight + 26,
+                      child: coverLayer,
+                    ),
+                  AnimatedPositioned(
+                    key: const ValueKey('menu'),
+                    duration: hasOrder
+                        ? Duration.zero
+                        : const Duration(milliseconds: 290),
+                    curve: Curves.easeOutCubic,
+                    left: 0,
+                    right: 0,
+                    top: edge,
+                    height: size.height - headerBottom,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).scaffoldBackgroundColor,
+                        borderRadius: BorderRadius.vertical(
+                          top: closed && !hasOrder ? appCorner : Radius.zero,
+                        ),
+                      ),
+                      child: menuBody,
+                    ),
+                  ),
+                  if (hasOrder || !closed)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: hasOrder
+                          ? orderTop + appCorner.y * (1 - progress)
+                          : 0,
+                      height: hasOrder
+                          ? panelHeight - appCorner.y * (1 - progress)
+                          : headerBottom,
+                      child: ColoredBox(
+                        color: Theme.of(context).scaffoldBackgroundColor,
+                      ),
+                    ),
+                  if (hasOrder)
+                    Positioned(
+                      top: orderTop,
+                      left: 0,
+                      right: 0,
+                      height: panelHeight,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onVerticalDragStart: !movable
+                            ? null
+                            : (_) {
+                                allowClose = false;
+                                draggingOrder = true;
+                                drag = 0;
+                                sheet.stop();
+                              },
+                        onVerticalDragUpdate: !movable
+                            ? null
+                            : (d) {
+                                drag += d.delta.dy;
+                                if (travel > 0) {
+                                  sheet.value -= d.delta.dy / travel;
+                                }
+                              },
+                        onVerticalDragEnd: !movable
+                            ? null
+                            : (d) => finishDrag(d.primaryVelocity ?? 0),
+                        onVerticalDragCancel: !movable
+                            ? null
+                            : () {
+                                if (draggingOrder) {
+                                  draggingOrder = false;
+                                  expand(expanded);
+                                }
+                              },
+                        child: TrackingBar(progress: progress),
+                      ),
+                    ),
+                  if (cart.lines.isNotEmpty &&
+                      MediaQuery.viewInsetsOf(context).bottom == 0)
+                    AnimatedPositioned(
+                      duration: hasOrder
+                          ? Duration.zero
+                          : const Duration(milliseconds: 290),
+                      curve: Curves.easeOutCubic,
+                      bottom:
+                          safe.bottom +
+                          (hasOrder
+                              ? 12 + (foldedHeight - 2) * (1 - progress)
+                              : closed
+                              ? 156
+                              : 12),
+                      left: 16,
+                      right: 16,
+                      child: Center(
+                        child: FilledButton.icon(
+                          onPressed: basket,
+                          icon: const Icon(Icons.shopping_bag_outlined),
+                          label: Text('Корзина   ${price(cart.total)}'),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
         ),
       ),

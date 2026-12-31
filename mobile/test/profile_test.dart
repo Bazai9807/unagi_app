@@ -44,7 +44,7 @@ void main() {
     expect(find.byIcon(Icons.phone_outlined), findsNothing);
   });
   testWidgets(
-    'Folded menu keeps search below the cover and calls only its assigned courier',
+    'Order slides with menu, keeps basket separate and calls only its courier',
     (t) async {
       t.view.physicalSize = const Size(360, 780);
       t.view.devicePixelRatio = 1;
@@ -55,6 +55,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final menu = sample();
       menu.covers.add({'video': '', 'title': 'UNAGI'});
+      final cart = Basket(menu)..add(menu.dishes['1']!, {});
       final order = <String, dynamic>{
         'number': 42,
         'mode': 'delivery',
@@ -64,13 +65,11 @@ void main() {
       };
       tracker.value = [order];
       addTearDown(() => tracker.value = []);
-      await t.pumpWidget(
-        MaterialApp(home: Store(cart: Basket(menu), active: false)),
-      );
+      await t.pumpWidget(MaterialApp(home: Store(cart: cart, active: false)));
       await t.pumpAndSettle();
       expect(
         t.getTopLeft(find.byType(TextField)).dy,
-        inInclusiveRange(630, 680),
+        greaterThanOrEqualTo(780),
       );
       final panel = find.byType(TrackingBar);
       expect(t.getSize(panel).width, 360);
@@ -90,18 +89,16 @@ void main() {
       expect(background.color, orange);
       expect(
         background.borderRadius,
-        const BorderRadius.vertical(bottom: appCorner),
+        const BorderRadius.vertical(top: appCorner),
       );
-      expect(t.getTopLeft(panel), Offset.zero);
+      expect(t.getBottomLeft(panel).dy, 780);
+      final basket = find.textContaining('Корзина');
+      expect(t.getBottomLeft(basket).dy, lessThan(t.getTopLeft(panel).dy));
       expect(
-        t.getBottomLeft(panel).dy,
-        lessThan(t.getTopLeft(find.byTooltip('Профиль')).dy),
+        t.getTopLeft(panel).dy,
+        greaterThan(t.getBottomLeft(find.byTooltip('Профиль')).dy),
       );
-      expect(
-        t.getBottomLeft(panel).dy,
-        lessThan(t.getTopLeft(find.text('UNAGI').first).dy),
-      );
-      expect(find.byType(TextField).hitTestable(), findsOneWidget);
+      expect(find.byType(TextField).hitTestable(), findsNothing);
       expect(find.byType(TrackingBar).hitTestable(), findsOneWidget);
       expect(find.byIcon(Icons.phone_outlined), findsNothing);
       tracker.value = [
@@ -114,9 +111,26 @@ void main() {
       ];
       await t.pumpAndSettle();
       expect(find.byTooltip('Позвонить курьеру'), findsOneWidget);
-      await t.drag(find.byType(TrackingBar), const Offset(0, -200));
+      final finger = await t.startGesture(t.getCenter(panel));
+      await finger.moveBy(const Offset(0, -35));
+      await t.pump();
+      await finger.moveBy(const Offset(0, -160));
+      await t.pump();
+      final midway = t.getTopLeft(panel).dy;
+      expect(midway, inInclusiveRange(440, 510));
+      await t.pump(const Duration(milliseconds: 400));
+      expect(t.getTopLeft(panel).dy, midway);
+      expect(panel, findsOneWidget);
+      expect(
+        t.getTopLeft(find.byType(TextField)).dy - t.getBottomLeft(panel).dy,
+        closeTo(10, .1),
+      );
+      await finger.up();
       await t.pumpAndSettle();
       expect(t.getTopLeft(panel), Offset.zero);
+      expect(t.getTopLeft(basket).dy, greaterThan(700));
+      expect(t.getTopLeft(find.text('Курьер в пути')).dy, greaterThan(44));
+      expect(t.widget<TrackingBar>(panel).progress, 1);
       expect(
         t.getBottomLeft(panel).dy,
         lessThan(t.getTopLeft(find.byType(TextField)).dy),
@@ -127,6 +141,14 @@ void main() {
       ];
       await t.pumpAndSettle();
       expect(find.byIcon(Icons.phone_outlined), findsNothing);
+      await t.drag(panel, const Offset(0, 200));
+      await t.pumpAndSettle();
+      expect(t.getBottomLeft(panel).dy, 780);
+      expect(find.byType(TextField).hitTestable(), findsNothing);
+      tracker.value = [];
+      await t.pumpAndSettle();
+      expect(panel, findsNothing);
+      expect(find.byType(TextField).hitTestable(), findsOneWidget);
     },
   );
   testWidgets(

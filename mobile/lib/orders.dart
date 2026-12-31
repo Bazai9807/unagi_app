@@ -215,7 +215,8 @@ String destination(Json o) => o['mode'] == 'pickup'
     : o['address'] ?? o['branch'] ?? 'Доставка';
 
 class TrackingBar extends StatefulWidget {
-  const TrackingBar({super.key});
+  const TrackingBar({super.key, this.progress = 1});
+  final double progress;
   @override
   State<TrackingBar> createState() => _TrackingBarState();
 }
@@ -271,16 +272,21 @@ class _TrackingBarState extends State<TrackingBar> {
               statusBarColor: Colors.transparent,
             ),
             child: DecoratedBox(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: orange,
-                borderRadius: BorderRadius.vertical(bottom: appCorner),
+                borderRadius: BorderRadius.vertical(
+                  top: appCorner * (1 - widget.progress),
+                  bottom: appCorner * widget.progress,
+                ),
               ),
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
                   14,
-                  MediaQuery.viewPaddingOf(context).top + 16,
+                  MediaQuery.viewPaddingOf(context).top * widget.progress + 16,
                   12,
-                  8,
+                  8 +
+                      MediaQuery.viewPaddingOf(context).bottom *
+                          (1 - widget.progress),
                 ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
