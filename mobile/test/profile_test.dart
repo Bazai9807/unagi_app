@@ -6,7 +6,7 @@ import 'package:unagi_pilot/catalog.dart';
 import 'catalog_test.dart' show sample, dish;
 
 void main() {
-  testWidgets('Compact tracker fits both actions and adapts to pickup', (
+  testWidgets('Compact tracker fits courier action and adapts to pickup', (
     t,
   ) async {
     final order = {
@@ -26,11 +26,7 @@ void main() {
             child: SizedBox(
               width: 300,
               height: 118,
-              child: TrackingBar(
-                total: 129900,
-                hasItems: true,
-                onBasket: () {},
-              ),
+              child: const TrackingBar(),
             ),
           ),
         ),
@@ -39,7 +35,7 @@ void main() {
     expect(t.takeException(), isNull);
     expect(find.text('Курьер в пути'), findsOneWidget);
     expect(find.byTooltip('Позвонить курьеру'), findsOneWidget);
-    expect(find.text('Корзина'), findsOneWidget);
+    expect(find.textContaining('Корзина'), findsNothing);
     tracker.value = [
       {...order, 'mode': 'pickup', 'status': 'ready'},
     ];
@@ -48,10 +44,12 @@ void main() {
     expect(find.byIcon(Icons.phone_outlined), findsNothing);
   });
   testWidgets(
-    'Folded menu shows only the active order and calls only its assigned courier',
+    'Folded menu keeps search below the cover and calls only its assigned courier',
     (t) async {
       t.view.physicalSize = const Size(360, 780);
       t.view.devicePixelRatio = 1;
+      t.view.viewPadding = const FakeViewPadding(top: 44);
+      addTearDown(t.view.resetViewPadding);
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
       SharedPreferences.setMockInitialValues({});
@@ -72,8 +70,19 @@ void main() {
       await t.pumpAndSettle();
       expect(
         t.getTopLeft(find.byType(TextField)).dy,
-        greaterThanOrEqualTo(780),
+        inInclusiveRange(630, 680),
       );
+      final panel = find.byType(TrackingBar);
+      expect(t.getTopLeft(panel).dy, 50);
+      expect(
+        t.getBottomLeft(panel).dy,
+        lessThan(t.getTopLeft(find.byTooltip('Профиль')).dy),
+      );
+      expect(
+        t.getBottomLeft(panel).dy,
+        lessThan(t.getTopLeft(find.text('UNAGI').first).dy),
+      );
+      expect(find.byType(TextField).hitTestable(), findsOneWidget);
       expect(find.byType(TrackingBar).hitTestable(), findsOneWidget);
       expect(find.byIcon(Icons.phone_outlined), findsNothing);
       tracker.value = [
@@ -88,6 +97,11 @@ void main() {
       expect(find.byTooltip('Позвонить курьеру'), findsOneWidget);
       await t.drag(find.byType(TrackingBar), const Offset(0, -200));
       await t.pumpAndSettle();
+      expect(t.getTopLeft(panel).dy, 50);
+      expect(
+        t.getBottomLeft(panel).dy,
+        lessThan(t.getTopLeft(find.byType(TextField)).dy),
+      );
       expect(find.byType(TextField).hitTestable(), findsOneWidget);
       tracker.value = [
         {...order, 'status': 'delivering', 'stale': true},
@@ -97,7 +111,7 @@ void main() {
     },
   );
   testWidgets(
-    'Active order and basket share one panel above search, completed cart stays empty',
+    'Active order stays above search with separate bottom basket, completed cart stays empty',
     (t) async {
       await t.binding.setSurfaceSize(const Size(360, 780));
       addTearDown(() => t.binding.setSurfaceSize(null));
@@ -124,11 +138,12 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(TrackingBar),
-          matching: find.text('Корзина'),
+          matching: find.textContaining('Корзина'),
         ),
-        findsOneWidget,
+        findsNothing,
       );
-      await t.tap(find.text('Корзина'));
+      expect(t.getTopLeft(find.textContaining('Корзина')).dy, greaterThan(700));
+      await t.tap(find.textContaining('Корзина'));
       await t.pumpAndSettle();
       final receive = t.widget<Receive>(find.byType(Receive));
       await receive.onCreated!('[]');

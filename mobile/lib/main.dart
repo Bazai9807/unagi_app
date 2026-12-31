@@ -1023,11 +1023,7 @@ class _StoreState extends State<Store> {
           ),
         ),
         Positioned(
-          bottom: hasOrder
-              ? 40
-              : cart.lines.isEmpty
-              ? 40
-              : 102,
+          bottom: cart.lines.isEmpty ? 40 : 102,
           left: 0,
           right: 0,
           child: Row(
@@ -1057,10 +1053,11 @@ class _StoreState extends State<Store> {
         safe = MediaQuery.viewPaddingOf(context);
     rowHeight = (size.width - 10) / 2 + 114;
     final closed = !expanded && menu.covers.isNotEmpty;
-    final foldedHeight = hasOrder ? orderHeight + 8 : 146.0;
+    const foldedHeight = 146.0;
+    final headerBottom = safe.top + orderHeight;
     final edge = closed
         ? math.max(0.0, size.height - safe.bottom - foldedHeight)
-        : safe.top;
+        : headerBottom;
     return Scaffold(
       resizeToAvoidBottomInset: false,
       body: Listener(
@@ -1102,7 +1099,7 @@ class _StoreState extends State<Store> {
                   left: 0,
                   right: 0,
                   height: size.height - safe.bottom - foldedHeight + 26,
-                  child: hero(safe.top),
+                  child: hero(headerBottom),
                 ),
               AnimatedPositioned(
                 key: const ValueKey('menu'),
@@ -1111,7 +1108,7 @@ class _StoreState extends State<Store> {
                 left: 0,
                 right: 0,
                 top: edge,
-                height: size.height - safe.top,
+                height: size.height - headerBottom,
                 child: Container(
                   decoration: BoxDecoration(
                     color: Theme.of(context).scaffoldBackgroundColor,
@@ -1131,29 +1128,6 @@ class _StoreState extends State<Store> {
                         },
                         child: Column(
                           children: [
-                            if (hasOrder)
-                              SizedBox(
-                                height: orderHeight,
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    10,
-                                    6,
-                                    10,
-                                    0,
-                                  ),
-                                  child: TrackingBar(
-                                    total: cart.total,
-                                    hasItems: cart.lines.isNotEmpty,
-                                    onBasket: basket,
-                                  ),
-                                ),
-                              ),
-                            if (hasOrder)
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 290),
-                                curve: Curves.easeOutCubic,
-                                height: closed ? safe.bottom + 8 : 0,
-                              ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
                               child: SizedBox(
@@ -1246,13 +1220,20 @@ class _StoreState extends State<Store> {
                   left: 0,
                   right: 0,
                   top: 0,
-                  height: safe.top,
+                  height: headerBottom,
                   child: ColoredBox(
                     color: Theme.of(context).scaffoldBackgroundColor,
                   ),
                 ),
-              if (!hasOrder &&
-                  cart.lines.isNotEmpty &&
+              if (hasOrder)
+                Positioned(
+                  top: safe.top + 6,
+                  left: 10,
+                  right: 10,
+                  height: orderHeight - 6,
+                  child: const TrackingBar(),
+                ),
+              if (cart.lines.isNotEmpty &&
                   MediaQuery.viewInsetsOf(context).bottom == 0)
                 AnimatedPositioned(
                   duration: const Duration(milliseconds: 290),

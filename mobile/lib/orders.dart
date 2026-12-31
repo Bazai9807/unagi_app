@@ -215,27 +215,13 @@ String destination(Json o) => o['mode'] == 'pickup'
     : o['address'] ?? o['branch'] ?? 'Доставка';
 
 class TrackingBar extends StatefulWidget {
-  const TrackingBar({
-    super.key,
-    required this.total,
-    required this.hasItems,
-    required this.onBasket,
-  });
-  final int total;
-  final bool hasItems;
-  final VoidCallback onBasket;
+  const TrackingBar({super.key});
   @override
   State<TrackingBar> createState() => _TrackingBarState();
 }
 
 class _TrackingBarState extends State<TrackingBar> {
   double x = 0;
-  @override
-  void didUpdateWidget(TrackingBar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.hasItems) x = 0;
-  }
-
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<List<Json>>(
     valueListenable: tracker,
@@ -273,15 +259,13 @@ class _TrackingBarState extends State<TrackingBar> {
         offset: Offset(x, 0),
         duration: const Duration(milliseconds: 220),
         child: GestureDetector(
-          onHorizontalDragEnd: widget.hasItems
-              ? null
-              : (d) => setState(
-                  () => x = x != 0
-                      ? 0
-                      : (d.primaryVelocity ?? 0) < 0
-                      ? -.95
-                      : .95,
-                ),
+          onHorizontalDragEnd: (d) => setState(
+            () => x = x != 0
+                ? 0
+                : (d.primaryVelocity ?? 0) < 0
+                ? -.95
+                : .95,
+          ),
           onTap: () {
             if (x != 0) {
               setState(() => x = 0);
@@ -291,7 +275,7 @@ class _TrackingBarState extends State<TrackingBar> {
           },
           child: DecoratedBox(
             decoration: BoxDecoration(
-              borderRadius: appCorners,
+              borderRadius: const BorderRadius.vertical(top: appCorner),
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
@@ -429,48 +413,6 @@ class _TrackingBarState extends State<TrackingBar> {
                               onPressed: () => external(
                                 context,
                                 Uri(scheme: 'tel', path: courier),
-                              ),
-                            ),
-                          ),
-                        if (widget.hasItems)
-                          Padding(
-                            padding: EdgeInsets.only(left: canCall ? 2 : 12),
-                            child: SizedBox(
-                              width: 88,
-                              height: 46,
-                              child: FilledButton(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: orange,
-                                  foregroundColor: white,
-                                  shape: appShape,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                  ),
-                                ),
-                                onPressed: widget.onBasket,
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Text(
-                                        'Корзина',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          height: 1.15,
-                                        ),
-                                      ),
-                                      Text(
-                                        price(widget.total),
-                                        style: const TextStyle(
-                                          fontSize: 15,
-                                          height: 1.25,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
                               ),
                             ),
                           ),
