@@ -17,7 +17,7 @@ const options=z.object({
   page:z.coerce.number().int().positive().max(1000000).default(1),
   registered:z.enum(['yes','no','']).default(''),number:z.string().max(30).default(''),
   sort:z.enum(['last','orders','total','average','first']).default('last'),
-  definition:definition.optional()
+  segmentView:z.boolean().default(false),definition:definition.optional()
 });
 
 export async function syncGuests(db){
@@ -32,12 +32,43 @@ export async function syncGuests(db){
   });
 }
 
+const historySql=`
+    SELECT coalesce(c.phone_hash,o.data->>'phoneHash') AS h,o.created_at,o.total,o.branch_id,o.brand_id,o.data,
+      o.status IN ('closed','delivered','completed') AS done,o.status,o.id,false AS archived
+    FROM orders o LEFT JOIN customers c ON c.tenant_id=o.tenant_id AND c.id=o.customer_id
+    WHERE o.tenant_id=$1 AND o.mode='live'
+    UNION ALL
+    SELECT a.phone_hash,a.created_at,a.total,a.branch_id,a.brand_id,a.data,a.status='closed',a.status,a.id,true
+    FROM guest_order_archive a WHERE a.tenant_id=$1
+      AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.tenant_id=a.tenant_id AND o.id=a.id AND o.mode='live')`;
+
+function guestPhone(raw){
+  const value=raw.trim();
+  return /^\+\d{10,15}$/.test(value)?value:phone(value);
+}
+
+async function guestOrders(db,t,body,key){
+  const {token,page}=z.object({token:z.string().max(800),page:z.number().int().positive().max(100000)}).parse(body);
+  let ref;
+  try{ref=unseal(token,key);}catch{need(false,400,'Некорректная ссылка на гостя');}
+  need(ref?.guestTenant===t&&typeof ref.hash==='string',403,'Нет доступа к гостю');
+  const orders=await rows(db,`WITH history AS NOT MATERIALIZED (${historySql})
+    SELECT id,created_at,status,total::float8 AS total,archived,data->>'number' AS number,
+      data->>'branchName' AS branch,data->>'methodName' AS payment,data->>'fulfillment' AS mode,
+      data->'lines' AS lines,count(*) OVER()::int AS count
+    FROM history WHERE h=$2 ORDER BY created_at DESC,id LIMIT 10 OFFSET $3`,[t,ref.hash,(page-1)*10]);
+  return {count:orders[0]?.count||0,orders};
+}
+
 async function directory(db,t,input,key){
   const q=options.parse(input),args=[t];
   const bind=v=>{args.push(v);return '$'+args.length;};
   const filters=[];
+  // The anonymous pickup number is shared by unrelated customers.
+  const anonymous=keyedHash('+70000000000',key);
+  if(q.definition||q.segmentView)filters.push('g.phone_hash<>'+bind(anonymous));
   if(q.registered)filters.push(q.registered==='yes'?'registered':'NOT registered');
-  if(q.number)filters.push('g.phone_hash='+bind(keyedHash(phone(q.number),key)));
+  if(q.number)filters.push('g.phone_hash='+bind(keyedHash(guestPhone(q.number),key)));
   if(q.definition){
     const checks=q.definition.rules.map(r=>{
       const v=bind(r.value);
@@ -54,12 +85,7 @@ async function directory(db,t,input,key){
     filters.push('('+checks.join(q.definition.match==='all'?' AND ':' OR ')+')');
   }
   const sort={last:'last_order',first:'first_order',orders:'orders',total:'total',average:'average'}[q.sort];
-  const result=await one(db,`WITH history AS (
-    SELECT coalesce(c.phone_hash,o.data->>'phoneHash') AS h,o.created_at,o.total,o.branch_id,o.brand_id,o.data,
-      o.status IN ('closed','delivered','completed') AS done,o.status
-    FROM orders o LEFT JOIN customers c ON c.tenant_id=o.tenant_id AND c.id=o.customer_id
-    WHERE o.tenant_id=$1 AND o.mode='live'
-  ), stats AS (
+  const result=await one(db,`WITH history AS NOT MATERIALIZED (${historySql}), stats AS (
     SELECT h,count(*) FILTER(WHERE done)::int AS orders,
       coalesce(sum(total) FILTER(WHERE done),0) AS total,coalesce(avg(total) FILTER(WHERE done),0) AS average,
       max(created_at) FILTER(WHERE done) AS last_order,min(created_at) FILTER(WHERE done) AS first_order,
@@ -94,7 +120,7 @@ async function directory(db,t,input,key){
   result.guests=(result.guests||[]).map(g=>{
     const read=v=>v?unseal(v,key):{};
     const profile=read(g.profile_encrypted),order=read(g.contact),csv=read(g.imported_contact);
-    return {name:[profile.firstName,profile.lastName].filter(Boolean).join(' ')||order.name||csv.name||'',
+    return {anonymous:g.phone_hash===anonymous,token:seal({guestTenant:t,hash:g.phone_hash},key),name:[profile.firstName,profile.lastName].filter(Boolean).join(' ')||csv.name||order.name||'',
       phone:g.phone_encrypted?read(g.phone_encrypted):order.phone||csv.phone||'',
       registered:g.registered,iiko:g.iiko,orders:g.orders,total:g.total,average:Math.round(g.average),last:g.last_order,first:g.first_order};
   });
@@ -104,6 +130,7 @@ async function directory(db,t,input,key){
 export function registerGuestSegments(app,db,config){
   const base='/api/admin/:tenant/guest-segments';
   const scope=req=>app.scope(req,['owner']);
+  app.post(base+'/history',async req=>guestOrders(db,await scope(req),req.body,config.key));
   app.post(base+'/search',async req=>directory(db,await scope(req),req.body,config.key));
   app.get(base,async req=>{
     const t=await scope(req);
@@ -138,7 +165,7 @@ export function registerGuestSegments(app,db,config){
     let invalid=0;
     for(const entry of batch){
       let p;
-      try{p=phone(entry.phone);}catch{invalid++;continue;}
+      try{p=guestPhone(entry.phone);}catch{invalid++;continue;}
       contacts.set(keyedHash(p,config.key),seal({phone:p,name:entry.name.trim()},config.key));
     }
     const added=await rows(db,`INSERT INTO iiko_guests(tenant_id,phone_hash,imported_contact,visible)

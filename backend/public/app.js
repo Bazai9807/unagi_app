@@ -636,14 +636,39 @@
       <button class="btn primary" type="submit">${builder?'Показать гостей':'Найти'}</button>${button('Сбросить','guest-reset')}</div></form>
       <div id="guest-results" aria-live="polite"></div>`;
     const form=$('#guest-search'),results=$('#guest-results'),rules=$('#guest-rules');
-    let request=0;
+    let request=0,displayed=[];
+    async function openGuest(g,n=1){
+      const data=await api(path+'/history',{method:'POST',body:{token:g.token,page:n}});
+      if(!target.isConnected)return;
+      const body=data.orders.map(o=>{
+        const lines=(o.lines||[]).map(l=>`<li><span>${esc(l.name||'Позиция')} × ${esc(l.quantity??1)}</span><b>${rub(l.sum)}</b></li>`).join('');
+        return `<details class="guest-order"><summary>
+          <span><strong>№ ${esc(o.number||'—')} · ${orderDate(o.created_at)}</strong><small>${esc(o.branch)} · ${esc(label(o.mode))}</small></span>
+          <span><strong>${rub(o.total)}</strong><small>${esc(label(o.status))}</small></span></summary>
+          <ul>${lines||'<li>Нет данных о составе</li>'}</ul>
+          <p class="dim">${esc(o.payment||'Оплата не указана')} · ${o.archived?'Отчёт iiko, сумма со скидкой':'Заказ в кабинете'}</p>
+          ${o.archived?'':button('Открыть заказ','order',`data-id="${esc(o.id)}"`)}</details>`;
+      }).join('');
+      const pager=data.count>10?`<div class="orders-pagination">${button('Назад','guest-prev',n===1?'disabled':'')} ${n} / ${Math.ceil(data.count/10)} ${button('Далее','guest-next',n*10>=data.count?'disabled':'')}</div>`:'';
+      dialog(g.anonymous?'Служебный номер':g.name||'Гость',`<p>${esc(g.phone)} · ${g.registered?'Зарегистрирован в приложении':'Без регистрации'}</p>
+        ${g.anonymous?'<p class="notice warning">Общий номер разных гостей. Эти заказы исключены из персональных сегментов.</p>':''}
+        <div class="guest-summary"><span>Завершено <b>${g.orders}</b></span><span>Сумма <b>${rub(g.total)}</b></span><span>Средний чек <b>${rub(g.average)}</b></span></div>
+        <h3>История заказов · ${data.count}</h3>
+        <p class="dim">Заказы сопоставлены по телефону. Время московское. Нажмите заказ, чтобы увидеть состав.</p>
+        ${body||'<p>В загруженной истории нет заказов с этим номером.</p>'}${pager}`);
+      for(const [action,step] of [['guest-prev',-1],['guest-next',1]]){
+        const el=$('#modal [data-action="'+action+'"]');
+        if(el)el.onclick=e=>{e.preventDefault();openGuest(g,n+step).catch(error=>toast(error.message));};
+      }
+    }
     async function render(n=1){
       const token=++request;
-      const body={page:n,number:form.elements.number.value.trim(),sort:form.elements.sort.value,
+      const body={page:n,segmentView:builder,number:form.elements.number.value.trim(),sort:form.elements.sort.value,
         registered:form.elements.registered?.value,definition:builder?readRules(form):undefined};
       const data=await api(path+'/search',{method:'POST',body});
       if(!results.isConnected||token!==request)return;
-      const list=data.guests.map(g=>[`<strong>${esc(g.name||'Имя не указано')}</strong><br>${esc(g.phone||'—')}`,
+      displayed=data.guests;
+      const list=displayed.map((g,index)=>[`<button class="guest-link" data-action="guest-orders" data-index="${index}"><strong>${esc(g.anonymous?'Служебный номер':g.name||'Имя не указано')} ↗</strong><br>${esc(g.phone||'—')}</button>`,
         pill(g.registered?'Да':'Нет',g.registered?'good':''),g.iiko?(g.registered?'iiko и приложение':'iiko'):'Приложение',
         g.orders,rub(g.total),rub(g.average),g.last?orderDate(g.last):'—']);
       const pages=Math.ceil(data.count/20);
@@ -663,6 +688,7 @@
       const a=btn.dataset.action;
       if(!a.startsWith('guest-')&&!['add-rule','remove-rule'].includes(a))return;
       e.stopPropagation();e.preventDefault();
+      if(a==='guest-orders')return openGuest(displayed[Number(btn.dataset.index)]);
       if(a==='guest-page'&&form.reportValidity())await render(Number(btn.dataset.n));
       if(a==='guest-reset')return guestPage(target);
       if(a==='guest-create'){await guestPage(target);target.querySelector('[name=name]')?.focus();}
@@ -701,6 +727,13 @@
   }
 
   function parseGuestCsv(text){
+    // GuestListReport contains unquoted line breaks inside the comment column.
+    if(/^PhoneNumber;Name;Email;MagnetCards;Comment;WhenCreated\r?\n/.test(text)){
+      const [head,...records]=text.trimEnd().split(/\r?\n(?=\+?\d*;)/);
+      if(records.length&&records.every(r=>r.split(';').length===6&&/;\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}:\d{2}$/.test(r)))
+        return [head.split(';'),...records.map(r=>r.split(';'))];
+      throw Error('Проверьте структуру GuestListReport. Не все строки удалось прочитать.');
+    }
     const header=text.split(/\r?\n/,1)[0],sep=header.includes(';')?';':header.includes('\t')?'\t':',';
     const rows=[];let row=[],cell='',quote=false;
     for(let i=0;i<text.length;i++){
@@ -719,8 +752,8 @@
   }
   function importGuests(path,refresh){
     let rows;
-    dialog('Импорт гостей iiko',`<p>В iiko.biz откройте «Гости» и выгрузите список в CSV. Выберите столбцы для импорта. Существующие номера не изменятся.</p>
-      <input type="file" accept=".csv,.tsv" required id="guest-file"><div id="csv-map"></div>`,'Добавить новых',async form=>{
+    dialog('Импорт гостей iiko',`<p>В iiko.biz откройте «Гости» и выгрузите список в CSV или CSV.GZ. Выберите столбцы для импорта. Существующие номера не изменятся.</p>
+      <input type="file" accept=".csv,.tsv,.gz" required id="guest-file"><div id="csv-map"></div>`,'Добавить новых',async form=>{
       if(!rows)throw Error('Сначала выберите корректный CSV');
       const v=formData(form),total={added:0,invalid:0,existing:0};
       for(let i=1;i<rows.length;i+=500){
@@ -737,7 +770,18 @@
       if(!file)return;
       try{
         if(file.size>20*1024*1024)throw Error('Разделите файл на части по 20 МБ');
-        const bytes=await file.arrayBuffer();
+        let bytes=await file.arrayBuffer();
+        const header=new Uint8Array(bytes);
+        if(header[0]===31&&header[1]===139){
+          const chunks=[];let size=0;
+          const reader=file.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+          for(;;){
+            const {done,value}=await reader.read();if(done)break;
+            if((size+=value.length)>64*1024*1024){await reader.cancel();throw Error('Распакованный файл больше 64 МБ');}
+            chunks.push(value);
+          }
+          bytes=await new Blob(chunks).arrayBuffer();
+        }
         let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{text=new TextDecoder('windows-1251').decode(bytes);}
         rows=parseGuestCsv(text);
         const cols=rows[0].map((s,i)=>[String(i),s||'Столбец '+(i+1)]);
@@ -767,18 +811,30 @@
     try{
       const list=await api(endpoint('delays'));
       if(!content.isConnected||tenant!==scope)return;
-      content.querySelector('[data-delays]')?.remove();
-      if(!list.length)return;
-      const box=document.createElement('div');box.dataset.delays='';box.setAttribute('role','alert');
+      const old=content.querySelector('[data-delays]');
+      if(!list.length){old?.remove();return;}
+      const box=old||document.createElement('div');
+      if(!old){
+        box.dataset.delays='';box.setAttribute('role','region');box.setAttribute('aria-label','Задержанные заказы');
+        box.addEventListener('wheel',e=>{
+          if(e.ctrlKey||e.deltaX||!e.deltaY||box.scrollWidth<=box.clientWidth)return;
+          const before=box.scrollLeft;
+          box.scrollLeft+=e.deltaY*(e.deltaMode===1?16:1);
+          if(box.scrollLeft!==before)e.preventDefault();
+        },{passive:false});
+        content.prepend(box);
+      }
+      const left=box.scrollLeft,focused=box.contains(document.activeElement)?document.activeElement.dataset.id:null;
       box.innerHTML=list.map(o=>{
-        const address=o.mode==='delivery'?esc(o.customer?.address||'Адрес не указан'):'';
+        const address=o.mode==='delivery'?' · '+esc(o.customer?.address||'Адрес не указан'):'';
+        const minutes=Math.max(1,Math.floor((Date.now()-o.due)/60000));
         return `<button type="button" class="delay-card" data-action="order" data-id="${esc(o.id)}">
-          <span><strong>Заказ № ${esc(o.number)}</strong> · ${esc(o.branch)}<br><b>Задержка ${Math.max(1,Math.floor((Date.now()-o.due)/60000))} мин</b></span>
-          <span><strong>${esc(label(o.mode))}</strong>${address}</span>
-          <span><strong>${esc(o.customer?.name||'Имя не указано')}</strong>${esc(o.customer?.phone||'Телефон не указан')}</span>
-          <span aria-hidden="true">→</span></button>`;
+          <span><strong>№ ${esc(o.number)} · ${esc(o.branch)}</strong><b>+${minutes} мин</b></span>
+          <span title="${esc(label(o.mode))}${address}">${esc(label(o.mode))}${address}</span>
+          <span>${esc(o.customer?.name||'Имя не указано')} · ${esc(o.customer?.phone||'Телефон не указан')}</span></button>`;
       }).join('');
-      content.prepend(box);
+      box.scrollLeft=left;
+      if(focused)Array.from(box.children).find(el=>el.dataset.id===focused)?.focus({preventScroll:true});
     }catch{}
   }
   async function checkImport(){

@@ -169,6 +169,17 @@ test('guest directory merges contacts, syncs only new ones and protects settings
     const definition={match:'all',rules:[{field:'registered',value:false},{field:'product',value:'pizz'},{field:'total',op:'gte',value:123},{field:'days',op:'lte',value:1}]};
     const guests=await search({definition,number:p2});
     assert.equal(guests.count,1);assert.equal(guests.guests[0].phone,p2);
+    const history=()=>send(owner,'/history','POST',{token:guests.guests[0].token,page:1});
+    const old=id();
+    await db.query(`INSERT INTO guest_order_archive(tenant_id,id,phone_hash,created_at,brand_id,branch_id,status,total,data)
+      SELECT 'unagi',oid,$1,now()-interval '1 year','unagi-1','branch','closed',1000,'{"lines":[{"name":"Soup"}]}' FROM unnest($2::text[]) oid`,[hash(p2),[old,b]]);
+    const past=await history();
+    assert.equal(past.statusCode,200,past.body);
+    assert.equal(past.json().count,2);
+    assert.equal(past.json().orders[1].lines[0].name,'Soup');
+    assert.equal((await search({number:p2})).guests[0].total,13300);
+    assert.equal((await send(other,'/history','POST',{token:guests.guests[0].token,page:1})).statusCode,403);
+    await db.query("DELETE FROM guest_order_archive WHERE tenant_id='unagi' AND phone_hash=$1",[hash(p2)]);
     const settings='/sync/settings';
     assert.equal((await send(owner,settings)).statusCode,403);
     assert.equal((await send(owner,settings,'PUT',{minutes:5})).statusCode,403);
@@ -178,6 +189,11 @@ test('guest directory merges contacts, syncs only new ones and protects settings
     for(const h of [other,operator])assert.equal((await send(h,'/search','POST',{})).statusCode,403);
     const imported=await send(owner,'/import','POST',[{name:'A',phone:p2},{name:'B',phone:'+70000001236'}]);
     assert.deepEqual(imported.json(),{added:1,existing:1,invalid:0});
+    const placeholder='+70000000000';
+    await send(owner,'/import','POST',[{name:'Shared',phone:placeholder}]);
+    assert.equal((await search({number:placeholder})).guests[0].anonymous,true);
+    assert.equal((await search({number:placeholder,segmentView:true})).count,0);
+    await db.query("DELETE FROM iiko_guests WHERE tenant_id='unagi' AND phone_hash=$1",[hash(placeholder)]);
     const saved=await send(owner,'','POST',{name:'Test',definition});
     assert.equal(saved.statusCode,200,saved.body);
     const path='/'+saved.json().id;
