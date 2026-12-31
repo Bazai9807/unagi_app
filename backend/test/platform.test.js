@@ -143,6 +143,14 @@ test('logout revokes server session immediately',async()=>{
   const headers=await login('operator@unagi.local');assert.equal((await req(headers,'POST','/api/auth/logout')).statusCode,200);assert.equal((await req(headers,'GET','/api/auth/me')).statusCode,401);
 });
 
+test('business owner can filter preorders only within their business',async()=>{
+  const url='/api/admin/unagi/orders?page=1&preorders=yes&dateBy=delivery&from=2026-12-31&to=2026-12-31&fulfillment=pickup&statuses=accepted';
+  const response=await req(owner,'GET',url);
+  assert.equal(response.statusCode,200,response.body);
+  assert.ok(Array.isArray(response.json().orders));
+  assert.equal((await req(other,'GET',url)).statusCode,403);
+});
+
 test('business cannot use developer functions and technical settings stay intact',async()=>{
   for(const [method,url,body] of [
     ['GET','/api/platform/tenants'],['GET','/api/platform/audit'],['GET','/api/platform/mail'],
