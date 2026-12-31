@@ -55,212 +55,283 @@ class _SwipeBasketState extends State<SwipeBasket>
   Widget build(BuildContext context) {
     final lines = widget.cart.lines.values.toList().reversed.take(3).toList();
     final time = widget.minutes;
-    return Container(
+    return SizedBox(
       height: 64,
-      constraints: const BoxConstraints(maxWidth: 350),
-      padding: const EdgeInsets.all(5),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(34),
-        border: Border.all(color: const Color(0x99dad0ff)),
-        gradient: const LinearGradient(
-          colors: [Color(0xff211c42), Color(0xff4a3c89), Color(0xff222249)],
-        ),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x4426195a),
-            blurRadius: 18,
-            offset: Offset(0, 5),
-          ),
-        ],
-      ),
-      child: LayoutBuilder(
-        builder: (_, bounds) {
-          final knob = math.min(88.0, bounds.maxWidth * .28);
-          final travel = bounds.maxWidth - knob;
-          return Stack(
-            alignment: Alignment.center,
-            children: [
-              Positioned.fill(
-                left: knob,
-                child: IgnorePointer(
-                  ignoring: held,
-                  child: Semantics(
-                    button: true,
-                    label: 'Корзина',
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: widget.onOpen,
-                      child: AnimatedOpacity(
-                        opacity: held ? 0 : 1,
-                        duration: const Duration(milliseconds: 115),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                ),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Column(
-                                    children: [
-                                      if (time != null)
-                                        Row(
-                                          children: [
-                                            const Icon(
-                                              Icons.schedule,
-                                              size: 14,
-                                              color: Colors.white70,
+      width: 350,
+      child: Stack(
+        clipBehavior: Clip.none,
+        fit: StackFit.expand,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(34),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x59222648),
+                  blurRadius: 18,
+                  offset: Offset(0, 6),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(34),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                child: Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(34),
+                    border: Border.all(color: const Color(0x99e2f5ff)),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0xa6c8efff),
+                        Color(0xa339476d),
+                        Color(0xba1b2144),
+                        Color(0xa9272951),
+                        Color(0x927c86b8),
+                      ],
+                      stops: [0, .16, .50, .88, 1],
+                    ),
+                  ),
+                  child: LayoutBuilder(
+                    builder: (_, bounds) {
+                      final knob = math.min(88.0, bounds.maxWidth * .28);
+                      final travel = bounds.maxWidth - knob;
+                      return Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Positioned.fill(
+                            left: knob,
+                            child: IgnorePointer(
+                              ignoring: held,
+                              child: Semantics(
+                                button: true,
+                                label: 'Корзина',
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: widget.onOpen,
+                                  child: AnimatedOpacity(
+                                    opacity: held ? 0 : 1,
+                                    duration: const Duration(milliseconds: 115),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
                                             ),
-                                            Text(
-                                              ' ≈ $time мин',
-                                              style: const TextStyle(
-                                                color: Colors.white70,
-                                                fontSize: 13,
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Column(
+                                                children: [
+                                                  if (time != null)
+                                                    Row(
+                                                      children: [
+                                                        const Icon(
+                                                          Icons.schedule,
+                                                          size: 14,
+                                                          color: Colors.white70,
+                                                        ),
+                                                        Text(
+                                                          ' ≈ $time мин',
+                                                          style:
+                                                              const TextStyle(
+                                                                color: Colors
+                                                                    .white70,
+                                                                fontSize: 13,
+                                                              ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  Text(
+                                                    price(widget.cart.total),
+                                                    style: const TextStyle(
+                                                      fontSize: 21,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: white,
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
                                             ),
-                                          ],
+                                          ),
                                         ),
-                                      Text(
-                                        price(widget.cart.total),
-                                        style: const TextStyle(
-                                          fontSize: 21,
-                                          fontWeight: FontWeight.w600,
-                                          color: white,
+                                        SizedBox(
+                                          width: knob,
+                                          height: 48,
+                                          child: Stack(
+                                            alignment: Alignment.centerRight,
+                                            children: [
+                                              for (final (n, line)
+                                                  in lines.indexed)
+                                                Positioned(
+                                                  right: n * (knob - 44) / 2,
+                                                  child: Container(
+                                                    width: 44,
+                                                    height: 44,
+                                                    padding:
+                                                        const EdgeInsets.all(
+                                                          1.3,
+                                                        ),
+                                                    decoration:
+                                                        const BoxDecoration(
+                                                          shape:
+                                                              BoxShape.circle,
+                                                          color: Color(
+                                                            0xbbe3f4ff,
+                                                          ),
+                                                        ),
+                                                    child: ClipOval(
+                                                      child: photo(
+                                                        line.dish.photo,
+                                                        width: 160,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                            SizedBox(
-                              width: knob,
-                              height: 48,
-                              child: Stack(
-                                alignment: Alignment.centerRight,
-                                children: [
-                                  for (final (n, line) in lines.indexed)
-                                    Positioned(
-                                      right: n * (knob - 44) / 2,
-                                      child: Container(
-                                        width: 44,
-                                        height: 44,
-                                        padding: const EdgeInsets.all(1.3),
-                                        decoration: const BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: Color(0xffb5a6ed),
-                                        ),
-                                        child: ClipOval(
-                                          child: photo(
-                                            line.dish.photo,
-                                            width: 160,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              if (held)
-                Positioned(
-                  left: knob + 6,
-                  right: 8,
-                  child: const FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      'Тяни для оплаты  →',
-                      style: TextStyle(
-                        color: white,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              AnimatedPositioned(
-                duration: held
-                    ? Duration.zero
-                    : const Duration(milliseconds: 230),
-                curve: Curves.easeOutCubic,
-                left: distance,
-                width: knob,
-                top: 0,
-                bottom: 0,
-                child: AnimatedBuilder(
-                  animation: motion,
-                  builder: (_, child) => Transform.translate(
-                    offset: Offset(
-                      held ? 0 : 4 * (1 - math.cos(motion.value * 4 * math.pi)),
-                      0,
-                    ),
-                    child: child,
-                  ),
-                  child: Semantics(
-                    label: 'Оплата через СБП',
-                    button: true,
-                    onTap: widget.onSbp,
-                    child: GestureDetector(
-                      key: const ValueKey('sbp-thumb'),
-                      behavior: HitTestBehavior.opaque,
-                      excludeFromSemantics: true,
-                      onHorizontalDragDown: (d) {
-                        motion.reset();
-                        setState(() {
-                          start = d.globalPosition.dx;
-                          held = true;
-                        });
-                      },
-                      onHorizontalDragUpdate: (d) => setState(
-                        () => distance = (d.globalPosition.dx - start)
-                            .clamp(0, travel)
-                            .toDouble(),
-                      ),
-                      onHorizontalDragEnd: (_) =>
-                          finish(held && distance >= travel * .85),
-                      onHorizontalDragCancel: () => finish(false),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: const Color(0xff504779),
-                          borderRadius: BorderRadius.circular(28),
-                          border: Border.all(color: Colors.white54),
-                        ),
-                        alignment: Alignment.center,
-                        child: const FittedBox(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              CustomPaint(
-                                size: Size(19, 24),
-                                painter: _SbpMark(),
-                              ),
-                              SizedBox(width: 4),
-                              Text(
-                                'СБП',
-                                style: TextStyle(
-                                  color: white,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
+                          ),
+                          if (held)
+                            Positioned(
+                              left: knob + 6,
+                              right: 8,
+                              child: const FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  'Тяни для оплаты  →',
+                                  style: TextStyle(
+                                    color: white,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
-                            ],
+                            ),
+                          AnimatedPositioned(
+                            duration: held
+                                ? Duration.zero
+                                : const Duration(milliseconds: 230),
+                            curve: Curves.easeOutCubic,
+                            left: distance,
+                            width: knob,
+                            top: 0,
+                            bottom: 0,
+                            child: AnimatedBuilder(
+                              animation: motion,
+                              builder: (_, child) => Transform.translate(
+                                offset: Offset(
+                                  held
+                                      ? 0
+                                      : 4 *
+                                            (1 -
+                                                math.cos(
+                                                  motion.value * 4 * math.pi,
+                                                )),
+                                  0,
+                                ),
+                                child: child,
+                              ),
+                              child: Semantics(
+                                label: 'Оплата через СБП',
+                                button: true,
+                                onTap: widget.onSbp,
+                                child: GestureDetector(
+                                  key: const ValueKey('sbp-thumb'),
+                                  behavior: HitTestBehavior.opaque,
+                                  excludeFromSemantics: true,
+                                  onHorizontalDragDown: (d) {
+                                    motion.reset();
+                                    setState(() {
+                                      start = d.globalPosition.dx;
+                                      held = true;
+                                    });
+                                  },
+                                  onHorizontalDragUpdate: (d) => setState(
+                                    () =>
+                                        distance = (d.globalPosition.dx - start)
+                                            .clamp(0, travel)
+                                            .toDouble(),
+                                  ),
+                                  onHorizontalDragEnd: (_) =>
+                                      finish(held && distance >= travel * .85),
+                                  onHorizontalDragCancel: () => finish(false),
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                        colors: [
+                                          Color(0x88ebfaff),
+                                          Color(0x245d7ba3),
+                                          Color(0x467c79db),
+                                          Color(0x70d1f6ff),
+                                        ],
+                                      ),
+                                      borderRadius: BorderRadius.circular(28),
+                                      border: Border.all(color: Colors.white54),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: const FittedBox(
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          CustomPaint(
+                                            size: Size(19, 24),
+                                            painter: _SbpMark(),
+                                          ),
+                                          SizedBox(width: 4),
+                                          Text(
+                                            'СБП',
+                                            style: TextStyle(
+                                              color: white,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    ),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ),
-            ],
-          );
-        },
+            ),
+          ),
+          const Positioned(
+            top: -46,
+            left: 0,
+            right: 0,
+            height: 55,
+            child: IgnorePointer(
+              child: RepaintBoundary(child: CustomPaint(painter: _SnowCap())),
+            ),
+          ),
+          const Positioned(
+            top: -46,
+            right: 25,
+            width: 46,
+            height: 48,
+            child: IgnorePointer(child: _TwinklingTree()),
+          ),
+        ],
       ),
     );
   }

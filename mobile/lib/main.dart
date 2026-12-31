@@ -26,6 +26,7 @@ part 'receive.dart';
 part 'settings.dart';
 part 'for_you.dart';
 part 'swipe_basket.dart';
+part 'basket_winter.dart';
 
 const appCorner = Radius.circular(22);
 const appCorners = BorderRadius.all(appCorner);
