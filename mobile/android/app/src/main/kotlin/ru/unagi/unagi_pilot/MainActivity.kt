@@ -35,6 +35,10 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        MethodChannel(engine.dartExecutor.binaryMessenger, "unagi/launch").setMethodCallHandler { call, result ->
+            if (call.method == "session") result.success("android:$taskId")
+            else result.notImplemented()
+        }
         MethodChannel(engine.dartExecutor.binaryMessenger, "unagi/orders").setMethodCallHandler { call, result ->
             val service = Intent(this, OrderTracker::class.java)
             val legacy = getSharedPreferences("ru.unagi.mobile.MainActivity", MODE_PRIVATE)

@@ -42,13 +42,31 @@ Future<void> main() async {
   restaurant.restore(prefs);
   final saved = prefs.getString('unagi.theme');
   appearance.value = ['light', 'dark'].contains(saved) ? saved! : 'auto';
-  runApp(const Unagi());
+  runApp(Unagi(playIntro: await shouldPlayIntro(prefs)));
+}
+
+Future<bool> shouldPlayIntro(SharedPreferences prefs) async {
+  const key = 'unagi.intro.session';
+  try {
+    final id = await const MethodChannel(
+      'unagi/launch',
+    ).invokeMethod<String>('session');
+    if (id == null || id.isEmpty) return true;
+    if (prefs.getString(key) == id) return false;
+    await prefs.setString(key, id);
+  } on MissingPluginException {
+    return true;
+  } on PlatformException {
+    return true;
+  }
+  return true;
 }
 
 final appearance = ValueNotifier('auto');
 
 class Unagi extends StatefulWidget {
-  const Unagi({super.key});
+  const Unagi({super.key, this.playIntro = true});
+  final bool playIntro;
   @override
   State<Unagi> createState() => _UnagiState();
 }
@@ -108,21 +126,24 @@ class _UnagiState extends State<Unagi> with WidgetsBindingObserver {
       },
       theme: restaurant.theme(false),
       darkTheme: restaurant.theme(true),
-      home: const Start(),
+      home: Start(playIntro: widget.playIntro),
     ),
   );
 }
 
 class Start extends StatefulWidget {
-  const Start({super.key});
+  const Start({super.key, required this.playIntro});
+  final bool playIntro;
   @override
   State<Start> createState() => _StartState();
 }
 
-class _StartState extends State<Start> {
+class _StartState extends State<Start> with WidgetsBindingObserver {
   late Future<Basket> future = load();
-  bool opening = true;
-  bool showIntro = true;
+  late bool opening = widget.playIntro;
+  late bool showIntro = widget.playIntro;
+  bool interrupted = false;
+  Timer? timeout;
   Future<Basket> load() async {
     final catalog = Catalog(await getApi('published-menu/unagi-1'));
     final cart = Basket(catalog);
@@ -139,6 +160,7 @@ class _StartState extends State<Start> {
 
   void finish() {
     if (!mounted || !opening) return;
+    timeout?.cancel();
     setState(() => opening = false);
     unawaited(tracker.firstPermission());
   }
@@ -146,7 +168,34 @@ class _StartState extends State<Start> {
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(seconds: 9), finish);
+    WidgetsBinding.instance.addObserver(this);
+    if (opening) {
+      timeout = Timer(const Duration(seconds: 9), finish);
+    } else {
+      unawaited(tracker.firstPermission());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused && showIntro) {
+      timeout?.cancel();
+      interrupted = opening;
+      setState(() {
+        opening = false;
+        showIntro = false;
+      });
+    } else if (state == AppLifecycleState.resumed && interrupted) {
+      interrupted = false;
+      unawaited(tracker.firstPermission());
+    }
+  }
+
+  @override
+  void dispose() {
+    timeout?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   @override
