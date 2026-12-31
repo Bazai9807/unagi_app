@@ -79,7 +79,18 @@ export function registerAdmin(app,db,config){
       const result=await update(tx,tenant,'theme',old.id,{draft:selected,published:selected,version,history},b.revision);need(result,409,'Данные изменились');await audit(tx,tenant,req.user.id,b.restoreVersion?'theme.restored':'theme.published',old.id,{version});return result;
     });
   });
-  app.get('/api/admin/:tenant/audit',async req=>{const tenant=await app.scope(req,['owner','manager']);return req.user.role==='platform'?rows(db,'SELECT * FROM audit WHERE tenant_id=$1 ORDER BY id DESC LIMIT 200',[tenant]):rows(db,`SELECT a.id,a.actor,a.action,a.target,a.created_at FROM audit a JOIN users u ON u.id=a.actor WHERE a.tenant_id=$1 AND u.tenant_id=$1 AND a.action ~ '^(order\\.|theme\\.|brand\\.|branch\\.|paymentMethod\\.|promo\\.|user\\.|auth\\.)' ORDER BY a.id DESC LIMIT 200`,[tenant]);});
+  app.get('/api/admin/:tenant/audit',async req=>{
+    const tenant=await app.scope(req,['owner','manager']);
+    if(req.user.role==='platform')return rows(db,'SELECT * FROM audit WHERE tenant_id=$1 ORDER BY id DESC LIMIT 200',[tenant]);
+    return rows(db,`SELECT a.id,a.actor,a.action,a.target,a.created_at
+      FROM audit a JOIN users u ON u.id=a.actor
+      WHERE a.tenant_id=$1 AND u.tenant_id=$1 AND (
+        a.action ~ '^(order|theme|brand|branch|paymentMethod|promo|user|auth)[.]'
+        OR a.action IN ('icons.changed','icons.artwork','menu.snapshot','menu.parents.updated','menu.published',
+          'menu.cover.renamed','menu.cover.uploaded','menu.cover.removed','menu.video.uploaded','menu.video.removed','customer-auth.update')
+        OR ($2::boolean AND a.action IN ('integration.credentials','integration.iiko.read-check'))
+      ) ORDER BY a.id DESC LIMIT 200`,[tenant,req.user.role==='owner']);
+  });
   app.get('/api/platform/audit',{preHandler:app.platform},async()=>rows(db,'SELECT * FROM audit ORDER BY id DESC LIMIT 200'));
   app.get('/api/admin/:tenant/users',async req=>{const tenant=await app.scope(req,['owner']);return rows(db,'SELECT id,name,email,role,active,created_at FROM users WHERE tenant_id=$1 ORDER BY created_at',[tenant]);});
   app.post('/api/admin/:tenant/users',async req=>{

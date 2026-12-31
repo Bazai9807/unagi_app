@@ -173,7 +173,19 @@ test('business cannot use developer functions and technical settings stay intact
     assert(!saved.body.includes(secret));
     assert(!(await req(owner,'GET','/api/admin/unagi/overview')).body.includes(secret));
   }
-  const log=await req(owner,'GET','/api/admin/unagi/audit');assert.equal(log.statusCode,200,log.body);assert.ok(log.json().every(a=>!a.action.startsWith('integration.')));assert.ok(log.json().some(a=>a.action==='brand.updated'));
+  const icons='/api/admin/unagi/app-icons';
+  const policy={revision:0,manual:[{segment:'all',icon:'sun'}],rules:[]};
+  for(const headers of [other,operator])assert.equal((await req(headers,'POST',icons,policy)).statusCode,403);
+  const updated=await req(owner,'POST',icons,policy);
+  assert.equal(updated.statusCode,200,updated.body);
+  const log=await req(owner,'GET','/api/admin/unagi/audit');
+  assert.equal(log.statusCode,200,log.body);
+  const events=log.json();
+  for(const action of ['brand.updated','icons.changed'])assert.ok(events.some(a=>a.action===action));
+  assert.equal(events.filter(a=>a.action==='integration.credentials'&&a.target==='tbank_unagi-1').length,1);
+  assert.ok(events.every(a=>!('details' in a)));
+  for(const secret of [bank.terminalKey,bank.password])assert.ok(!log.body.includes(secret));
+  assert.equal((await req(other,'GET','/api/admin/unagi/audit')).statusCode,403);
   assert.equal((await req(operator,'GET','/api/admin/unagi/tariff')).statusCode,403);
   for(const [email,portal] of [['owner@unagi.local','platform'],['admin@platform.local','business']]){
     const response=await app.inject({method:'POST',url:'/api/auth/login',headers:{origin},payload:{email,password,portal}});assert.equal(response.statusCode,200);assert.equal(response.cookies.length,1);
