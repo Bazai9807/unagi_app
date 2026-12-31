@@ -23,6 +23,15 @@ export function importedOrder(info,branch,brand,key,start){
       brandName:brand.data.name,branchName:branch.data.name,number:o.number,fulfillment:mode,methodName:methods.join(', ')||'Не указан',
       lines,delivery:0,refunded:0,confirmed:!!o.whenConfirmed||!!o.whenPrinted,promisedAt,
       preorder:!!promisedAt&&(o.isAsap===false||(o.isAsap==null&&day(promisedAt)>day(created))),checkedAt:Date.now(),
+      staffDetails:seal({
+        comment:o.comment||undefined,deliveryComment:o.deliveryPoint?.comment||undefined,
+        cancelComment:o.cancelInfo?.comment||undefined,courier:o.courierInfo?.courier?.name||undefined,
+        zone:typeof o.deliveryZone==='string'?o.deliveryZone:o.deliveryZone?.name,
+        guests:o.guestsInfo?.count,asap:o.isAsap,source:o.sourceKey||undefined,marketing:o.marketingSource?.name,
+        confirmed:fulfillmentTime(o.whenConfirmed),ready:fulfillmentTime(o.whenCookingCompleted),
+        sent:fulfillmentTime(o.whenSended),actual:fulfillmentTime(o.whenDelivered),closed:fulfillmentTime(o.whenClosed),
+        discount:Array.isArray(o.discounts)?o.discounts.reduce((sum,x)=>sum+(minor(x.sum)||0),0):undefined
+      },key),
       guestDetails:seal({name:[o.customer?.name,o.customer?.surname].filter(Boolean).join(' '),phone:typeof o.phone==='string'?o.phone:'',address:mode==='pickup'?branch.data.address:destination(o.deliveryPoint?.address)},key)}};
 }
 const DAY=86400000;
@@ -43,8 +52,8 @@ async function readWindow(send,organizationIds,from,end){
 }
 
 async function saveImport(db,tenant,brandId,branch,order,key){
-  const {checkedAt,guestDetails,...values}=order.data;
-  order.data.importHash=keyedHash(JSON.stringify([values,unseal(guestDetails,key)]),key);
+  const {checkedAt,guestDetails,staffDetails,...values}=order.data;
+  order.data.importHash=keyedHash(JSON.stringify([values,unseal(guestDetails,key),unseal(staffDetails,key)]),key);
   const customer=order.data.phoneHash?await one(db,'SELECT id FROM customers WHERE tenant_id=$1 AND phone_hash=$2',[tenant,order.data.phoneHash]):null;
   const saved=await one(db,`INSERT INTO orders(id,tenant_id,brand_id,branch_id,customer_id,idempotency_key,request_hash,status,payment_status,mode,data,total,created_at)
     VALUES($1,$2,$3,$4,$5,$6,$6,$7,$8,'live',$9::jsonb,$10,$11)

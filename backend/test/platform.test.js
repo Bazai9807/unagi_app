@@ -173,9 +173,25 @@ test('guest directory merges contacts, syncs only new ones and protects settings
     const old=id();
     await db.query(`INSERT INTO guest_order_archive(tenant_id,id,phone_hash,created_at,brand_id,branch_id,status,total,data)
       SELECT 'unagi',oid,$1,now()-interval '1 year','unagi-1','branch','closed',1000,'{"lines":[{"name":"Soup"}]}' FROM unnest($2::text[]) oid`,[hash(p2),[old,b]]);
+    const info={address:'Main street 12',line1:'City, Main street, 12',line2:'Flat 5',phone:p2,
+      courier:'Courier',deliveryComment:'At the gate',expected:1750000000000,gross:1200,net:1000};
+    await db.query("UPDATE guest_order_archive SET data=data||'{\"fulfillment\":\"delivery\"}'::jsonb WHERE id=$1",[old]);
+    await db.query("INSERT INTO guest_order_details VALUES ('unagi',$1,$2,$3),('unagi',$4,$5,$6)",
+      [old,hash(p2),seal(info,config.key),b,hash(phone),seal({comment:'Wrong guest'},config.key)]);
     const past=await history();
     assert.equal(past.statusCode,200,past.body);
     assert.equal(past.json().count,2);
+    const [live,archived]=past.json().orders;
+    assert.equal(live.name,'Guest');
+    assert.equal(live.phone,p2);
+    assert.equal(live.comment,undefined);
+    assert.equal(archived.address,'City, Main street, 12, Flat 5');
+    assert.equal(archived.deliveryComment,info.deliveryComment);
+    assert.equal(archived.courier,info.courier);
+    assert.equal(archived.expected,info.expected);
+    assert.equal(archived.discount,200);
+    assert.ok(!past.body.includes('encrypted')&&!past.body.includes('guestDetails'));
+    await db.query("DELETE FROM guest_order_details WHERE tenant_id='unagi' AND order_id IN ($1,$2)",[old,b]);
     assert.equal(past.json().orders[1].lines[0].name,'Soup');
     assert.equal((await search({number:p2})).guests[0].total,13300);
     assert.equal((await send(other,'/history','POST',{token:guests.guests[0].token,page:1})).statusCode,403);

@@ -637,6 +637,35 @@
       <div id="guest-results" aria-live="polite"></div>`;
     const form=$('#guest-search'),results=$('#guest-results'),rules=$('#guest-rules');
     let request=0,displayed=[];
+    function orderInformation(o){
+      const delivery=o.mode==='delivery',pickup=o.mode==='pickup';
+      const when=value=>value?orderDate(value):null;
+      const group=(title,fields)=>{
+        const pairs=fields.filter(([,v])=>v!==undefined&&v!==null&&String(v).trim()!=='');
+        if(!pairs.length)return '';
+        return `<section class="guest-order-block"><h4>${esc(title)}</h4><dl>${pairs.map(([label,value])=>
+          `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl></section>`;
+      };
+      return group('Получение',[
+        [delivery?'Адрес доставки':pickup?'Адрес самовывоза':'Адрес точки',o.address||'Адрес не передан'],
+        ['Клиент',o.name],['Телефон в заказе',o.phone],['Бренд',o.brand],['Точка',o.branch],
+        ['Тип заказа',label(o.mode)],['Зона доставки',o.zone],['Курьер',o.courier],
+        ['Гостей',o.guests],['Приборов',o.cutlery],['Комментарий к заказу',o.comment],
+        ['Комментарий к доставке',o.deliveryComment!==o.comment?o.deliveryComment:null],
+        ['Источник',o.source],['Маркетинговый канал',o.marketing]
+      ])+group('Статус и время · МСК',[
+        ['Статус',label(o.status)],['Причина отмены',o.reason],['Комментарий к отмене',o.cancelComment],
+        ['Создан',when(o.created_at)],['Подтверждён',when(o.confirmed)],
+        ['Срок',o.asap===true?'Как можно скорее':o.asap===false?'К назначенному времени':null],
+        ['Плановое время',when(o.expected)],['Приготовлен',when(o.ready)],
+        ['Передан курьеру',delivery?when(o.sent):null],[delivery?'Доставлен':'Выдан',when(o.actual)],
+        ['Закрыт',when(o.closed)]
+      ])+group('Оплата',[
+        ['Способ',o.payment||'Не указан'],['Статус оплаты',o.paymentStatus?label(o.paymentStatus):null],
+        ['Доставка',o.fee!=null?rub(o.fee):null],['Скидка',o.discount>0?rub(o.discount):null],
+        ['Возврат',o.refund>0?rub(o.refund):null],['Итого',rub(o.total)]
+      ]);
+    }
     async function openGuest(g,n=1){
       const data=await api(path+'/history',{method:'POST',body:{token:g.token,page:n}});
       if(!target.isConnected)return;
@@ -645,8 +674,10 @@
         return `<details class="guest-order"><summary>
           <span><strong>№ ${esc(o.number||'—')} · ${orderDate(o.created_at)}</strong><small>${esc(o.branch)} · ${esc(label(o.mode))}</small></span>
           <span><strong>${rub(o.total)}</strong><small>${esc(label(o.status))}</small></span></summary>
+          ${orderInformation(o)}
+          <h4>Состав заказа</h4>
           <ul>${lines||'<li>Нет данных о составе</li>'}</ul>
-          <p class="dim">${esc(o.payment||'Оплата не указана')} · ${o.archived?'Отчёт iiko, сумма со скидкой':'Заказ в кабинете'}</p>
+          <p class="dim">ID заказа · ${esc(o.id)}</p>
           ${o.archived?'':button('Открыть заказ','order',`data-id="${esc(o.id)}"`)}</details>`;
       }).join('');
       const pager=data.count>10?`<div class="orders-pagination">${button('Назад','guest-prev',n===1?'disabled':'')} ${n} / ${Math.ceil(data.count/10)} ${button('Далее','guest-next',n*10>=data.count?'disabled':'')}</div>`:'';
@@ -654,7 +685,7 @@
         ${g.anonymous?'<p class="notice warning">Общий номер разных гостей. Эти заказы исключены из персональных сегментов.</p>':''}
         <div class="guest-summary"><span>Завершено <b>${g.orders}</b></span><span>Сумма <b>${rub(g.total)}</b></span><span>Средний чек <b>${rub(g.average)}</b></span></div>
         <h3>История заказов · ${data.count}</h3>
-        <p class="dim">Заказы сопоставлены по телефону. Время московское. Нажмите заказ, чтобы увидеть состав.</p>
+        <p class="dim">Заказы сопоставлены по телефону. Время московское. Нажмите заказ, чтобы увидеть адрес, оплату и состав.</p>
         ${body||'<p>В загруженной истории нет заказов с этим номером.</p>'}${pager}`);
       for(const [action,step] of [['guest-prev',-1],['guest-next',1]]){
         const el=$('#modal [data-action="'+action+'"]');

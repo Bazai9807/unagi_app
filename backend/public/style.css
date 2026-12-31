@@ -111,3 +111,13 @@
 #csv-map{display:grid;gap:10px}
 @media(max-width:850px){.sidebar nav:has(.nav-group[open]){align-items:flex-start}.nav-group[open]{min-width:200px}.guest-editor{padding:14px}.guest-rule .field{flex-basis:100%}.guest-saved .field{flex-basis:220px}}
 .sidebar .nav-group .nav-link{height:auto}.sidebar .nav-group summary.nav-link{min-height:38px}
+.guest-order[open] summary{color:#a63d00}
+.guest-order h4{font-size:14px;margin:18px 0 8px}
+.guest-order-block dl{margin:0}
+.guest-order-block dl>div{display:grid;grid-template-columns:minmax(115px,34%) minmax(0,1fr);gap:10px;padding:6px 0;border-bottom:1px solid #f3ece7;line-height:1.45}
+.guest-order-block dt{color:#76675e}
+.guest-order-block dd{white-space:pre-line;overflow-wrap:anywhere;margin:0;font-weight:500}
+.guest-order-block:first-of-type dl>div:first-child{background:#fff3e8;border:none;border-radius:8px;padding:10px}
+.guest-order-block:first-of-type dd:first-of-type{color:#422b1f}
+.guest-order p.dim{overflow-wrap:anywhere}
+@media(max-width:500px){.guest-order-block dl>div{grid-template-columns:1fr;gap:2px}.guest-order-block dt{font-size:11px}}

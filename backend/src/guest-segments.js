@@ -52,12 +52,47 @@ async function guestOrders(db,t,body,key){
   let ref;
   try{ref=unseal(token,key);}catch{need(false,400,'Некорректная ссылка на гостя');}
   need(ref?.guestTenant===t&&typeof ref.hash==='string',403,'Нет доступа к гостю');
-  const orders=await rows(db,`WITH history AS NOT MATERIALIZED (${historySql})
-    SELECT id,created_at,status,total::float8 AS total,archived,data->>'number' AS number,
-      data->>'branchName' AS branch,data->>'methodName' AS payment,data->>'fulfillment' AS mode,
-      data->'lines' AS lines,count(*) OVER()::int AS count
-    FROM history WHERE h=$2 ORDER BY created_at DESC,id LIMIT 10 OFFSET $3`,[t,ref.hash,(page-1)*10]);
-  return {count:orders[0]?.count||0,orders};
+  const orders=await rows(db,`WITH history AS NOT MATERIALIZED (${historySql}), selected AS (
+    SELECT id,created_at,status,total::float8 AS total,archived,branch_id,brand_id,data,
+      count(*) OVER()::int AS count
+    FROM history WHERE h=$2 ORDER BY created_at DESC,id LIMIT 10 OFFSET $3
+  )
+  SELECT s.*,d.encrypted,b.data->>'address' AS point_address,br.data->>'name' AS brand,
+    live.payment_status,c.phone_encrypted,c.profile_encrypted
+  FROM selected s
+  LEFT JOIN guest_order_details d ON d.tenant_id=$1 AND d.order_id=s.id AND d.phone_hash=$2
+  LEFT JOIN records b ON b.tenant_id=$1 AND b.kind='branch' AND b.id=s.branch_id
+  LEFT JOIN records br ON br.tenant_id=$1 AND br.kind='brand' AND br.id=s.brand_id
+  LEFT JOIN orders live ON NOT s.archived AND live.tenant_id=$1 AND live.id=s.id
+  LEFT JOIN customers c ON c.tenant_id=$1 AND c.id=live.customer_id AND c.phone_hash=$2
+  ORDER BY s.created_at DESC,s.id`,[t,ref.hash,(page-1)*10]);
+  return {count:orders[0]?.count||0,orders:orders.map(row=>guestOrderView(row,key))};
+}
+
+function guestOrderView(row,key){
+  const read=v=>v?unseal(v,key):{};
+  const d=row.data,contact=read(d.guestDetails),staff=read(d.staffDetails),report=read(row.encrypted);
+  const profile=read(row.profile_encrypted);
+  const delivery=d.fulfillment==='delivery',pickup=d.fulfillment==='pickup';
+  const address=report.line1?[report.line1,report.line2].filter(Boolean).join(', '):
+    report.address?[report.city,report.address].filter(Boolean).join(', '):'';
+  const guestName=contact.name||report.name||[profile.firstName,profile.lastName].filter(Boolean).join(' ');
+  return {
+    id:row.id,created_at:row.created_at,status:row.status,total:row.total,archived:row.archived,
+    number:d.number,branch:d.branchName,brand:d.brandName||row.brand,mode:d.fulfillment,
+    payment:d.methodName,paymentStatus:row.payment_status,lines:d.lines||[],
+    name:guestName,phone:contact.phone||report.phone||(row.phone_encrypted?read(row.phone_encrypted):''),
+    address:delivery?(contact.address||address):pickup?(contact.address||row.point_address):row.point_address,
+    zone:delivery?(staff.zone||report.zone):undefined,courier:delivery?(staff.courier||report.courier):undefined,
+    guests:staff.guests,cutlery:contact.cutlery,comment:contact.comment||staff.comment||report.comment,
+    deliveryComment:staff.deliveryComment||report.deliveryComment,
+    reason:d.cancellationReason||report.reason,cancelComment:staff.cancelComment||report.cancelComment,
+    source:staff.source||report.source,marketing:staff.marketing||report.marketing,
+    asap:staff.asap??(report.asap==='TRUE'?true:report.asap==='FALSE'?false:undefined),
+    expected:d.promisedAt||report.expected||d.estimatedAt,confirmed:staff.confirmed||report.confirmed,
+    ready:staff.ready||report.ready,sent:staff.sent||report.sent,actual:staff.actual||report.actual,closed:staff.closed||report.closed,
+    fee:d.deliveryFeeMinor,refund:d.refunded,discount:staff.discount??(report.net===row.total&&report.gross>report.net?report.gross-report.net:undefined)
+  };
 }
 
 async function directory(db,t,input,key){

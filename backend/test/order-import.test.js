@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {database,insert,rows} from '../src/db.js';
-import {seal,keyedHash,id} from '../src/security.js';
+import {seal,keyedHash,id,unseal} from '../src/security.js';
 import {syncIikoOrders,importedOrder,registerOrderImport} from '../src/order-import.js';
 
 test('iiko imports are scoped, idempotent and linked only to verified customers; later login attaches history',async t=>{
@@ -72,4 +72,20 @@ test('daily import recovers preorders, continues after failure and clears the al
   await syncIikoOrders(db,{key},read);
   assert.equal((await rows(db,'select status from orders'))[0].status,'cancelled');
   assert.deepEqual(await check(),[]);
+});
+
+test('staff-only delivery details remain separate from customer history',()=>{
+ const key='aa'.repeat(32);
+ const info={id:'order',organizationId:'org',creationStatus:'Success',order:{
+   terminalGroupId:'point',whenCreated:'2026-12-23 12:00:00.000',status:'Closed',sum:123,
+   comment:'Private note',deliveryPoint:{address:{line1:'Road 1'},comment:'Gate 2'},
+   courierInfo:{courier:{name:'Courier'}},whenDelivered:'2026-12-23 13:00:00.000'
+ }};
+ const {data}=importedOrder(info,{data:{terminalGroupId:'point',organizationId:'org'}},{data:{}},key,0);
+ const staff=unseal(data.staffDetails,key);
+ assert.equal(staff.deliveryComment,'Gate 2');
+ assert.equal(staff.actual,Date.parse('2026-12-23T13:00:00+03:00'));
+ assert.equal(staff.courier,'Courier');
+ assert.equal(unseal(data.guestDetails,key).comment,undefined);
+ assert.ok(!JSON.stringify(data).includes('Private note'));
 });
