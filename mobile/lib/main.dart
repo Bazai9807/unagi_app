@@ -15,6 +15,8 @@ import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoPageRoute, CupertinoDatePicker, CupertinoDatePickerMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
+import 'snow_motion.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 

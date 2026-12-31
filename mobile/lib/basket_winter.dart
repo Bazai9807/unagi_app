@@ -1,16 +1,111 @@
 part of 'main.dart';
 
+class _MovingSnow extends StatefulWidget {
+  const _MovingSnow();
+  @override
+  State<_MovingSnow> createState() => _MovingSnowState();
+}
+
+class _MovingSnowState extends State<_MovingSnow>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  static const channel = EventChannel('unagi/tilt');
+  final model = SnowMotion();
+  final frame = ValueNotifier<int>(0);
+  late final Ticker ticker = createTicker(tick);
+  StreamSubscription<dynamic>? subscription;
+  double input = 0;
+  Duration? previous;
+  bool visible = false;
+  bool foreground =
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    visible =
+        TickerMode.valuesOf(context).enabled &&
+        !MediaQuery.disableAnimationsOf(context) &&
+        ModalRoute.of(context)?.isCurrent != false;
+    sync();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    foreground = state == AppLifecycleState.resumed;
+    sync();
+  }
+
+  void sync() {
+    if (!visible || !foreground) {
+      subscription?.cancel();
+      subscription = null;
+      ticker.stop();
+      previous = null;
+      return;
+    }
+    subscription ??= channel.receiveBroadcastStream().listen((sample) {
+      if (!mounted ||
+          !foreground ||
+          !visible ||
+          sample is! num ||
+          !sample.isFinite) {
+        return;
+      }
+      final value = sample.toDouble().clamp(-1.0, 1.0);
+      if ((value - input).abs() < .006) return;
+      input = value;
+      if (!ticker.isActive) ticker.start();
+    }, onError: (_) {});
+  }
+
+  void tick(Duration now) {
+    final dt = previous == null
+        ? 1 / 60
+        : (now - previous!).inMicroseconds / 1e6;
+    previous = now;
+    final width = context.size?.width;
+    if (width == null) return;
+    if (!model.advance(dt, input, width)) {
+      ticker.stop();
+      previous = null;
+    }
+    frame.value++;
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    subscription?.cancel();
+    ticker.dispose();
+    frame.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      RepaintBoundary(child: CustomPaint(painter: _SnowCap(model, frame)));
+}
+
 class _SnowCap extends CustomPainter {
-  const _SnowCap();
+  _SnowCap(this.model, ValueNotifier<int> frame) : super(repaint: frame);
+  final SnowMotion model;
   @override
   void paint(Canvas c, Size size) {
     final w = size.width;
     final snow = Path()
       ..moveTo(11, 54)
-      ..quadraticBezierTo(20, 40, 40, 41)
-      ..cubicTo(69, 35, 78, 46, w * .38, 42)
-      ..cubicTo(w * .53, 39, w * .56, 46, w * .7, 42)
-      ..cubicTo(w * .78, 41, w - 31, 30, w - 11, 54)
+      ..quadraticBezierTo(20, model.surface(30, w), 30, model.surface(30, w));
+    for (double p = 32; p < w - 30; p += 2) {
+      snow.lineTo(p, model.surface(p, w));
+    }
+    snow
+      ..quadraticBezierTo(w - 20, model.surface(w - 30, w), w - 11, 54)
       ..quadraticBezierTo(w - 28, 46, w - 47, 49)
       ..cubicTo(w - 69, 52, w * .78, 45, w * .66, 48)
       ..quadraticBezierTo(w * .54, 50, w * .44, 47)
@@ -28,15 +123,20 @@ class _SnowCap extends CustomPainter {
           colors: [white, white, Color(0xffafdbf9)],
         ).createShader(Rect.fromLTWH(0, 39, w, 14)),
     );
-    c.translate(46, 0);
-    final twig = Paint()
-      ..color = const Color(0xff713b25)
-      ..strokeWidth = 1.8
-      ..strokeCap = StrokeCap.round;
-    for (final d in [-1.0, 1.0]) {
-      c.drawLine(Offset(7 * d, 34), Offset(18 * d, 26), twig);
-      c.drawLine(Offset(15 * d, 28), Offset(15 * d, 24), twig);
+
+    for (final g in model.grains) {
+      c.drawCircle(
+        Offset(g.x, g.y),
+        g.radius,
+        Paint()..color = white.withValues(alpha: 1 - g.age / .48),
+      );
     }
+    final y = model.surface(model.x, w);
+    c.translate(model.x, y - 43);
+    c.drawOval(
+      const Rect.fromLTWH(-10, 41, 20, 3),
+      Paint()..color = const Color(0x546385ae),
+    );
     void ball(Offset center, double r) {
       c.drawCircle(
         center,
@@ -51,6 +151,26 @@ class _SnowCap extends CustomPainter {
     }
 
     ball(const Offset(0, 33), 11);
+
+    c.save();
+    c.translate(0, 33);
+    c.rotate(model.roll);
+    for (final p in const [Offset(2, -2), Offset(2, 4)]) {
+      c.drawCircle(p, 1.35, Paint()..color = const Color(0xff1a2945));
+    }
+    c.restore();
+    c.translate(0, 33);
+    c.rotate(model.lean);
+    c.translate(0, -33);
+    final twig = Paint()
+      ..color = const Color(0xff713b25)
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round;
+    for (final d in [-1.0, 1.0]) {
+      c.drawLine(Offset(7 * d, 34), Offset(18 * d, 26), twig);
+      c.drawLine(Offset(15 * d, 28), Offset(15 * d, 24), twig);
+    }
+
     ball(const Offset(0, 17), 9);
     final red = Paint()..color = const Color(0xffed3746);
     c.drawRRect(RRect.fromLTRBR(-8, 23, 9, 28, const Radius.circular(3)), red);
@@ -68,12 +188,7 @@ class _SnowCap extends CustomPainter {
       Paint()..color = const Color(0xffff6c62),
     );
     ball(const Offset(-1, 4), 3.7);
-    for (final p in const [
-      Offset(-2, 17),
-      Offset(5, 17),
-      Offset(2, 31),
-      Offset(2, 37),
-    ]) {
+    for (final p in const [Offset(-2, 17), Offset(5, 17)]) {
       c.drawCircle(p, 1.35, Paint()..color = const Color(0xff1a2945));
     }
     c.drawPath(
@@ -92,7 +207,7 @@ class _SnowCap extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SnowCap old) => false;
+  bool shouldRepaint(_SnowCap old) => old.model != model;
 }
 
 class _TwinklingTree extends StatefulWidget {

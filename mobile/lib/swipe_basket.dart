@@ -334,7 +334,7 @@ class _SwipeBasketState extends State<SwipeBasket>
             right: 0,
             height: 55,
             child: IgnorePointer(
-              child: RepaintBoundary(child: CustomPaint(painter: _SnowCap())),
+              child: _MovingSnow(),
             ),
           ),
           const Positioned(
