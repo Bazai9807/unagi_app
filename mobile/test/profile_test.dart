@@ -6,6 +6,47 @@ import 'package:unagi_pilot/catalog.dart';
 import 'catalog_test.dart' show sample, dish;
 
 void main() {
+  testWidgets('Compact tracker fits both actions and adapts to pickup', (
+    t,
+  ) async {
+    final order = {
+      'status': 'delivering',
+      'number': '124',
+      'mode': 'delivery',
+      'courierPhone': '+79000000000',
+      'address': 'Длинная улица, дом 123, подъезд 14',
+      'due': 123456789,
+    };
+    tracker.value = [order];
+    addTearDown(() => tracker.value = []);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: Center(
+            child: SizedBox(
+              width: 300,
+              height: 118,
+              child: TrackingBar(
+                total: 129900,
+                hasItems: true,
+                onBasket: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(t.takeException(), isNull);
+    expect(find.text('Курьер в пути'), findsOneWidget);
+    expect(find.byTooltip('Позвонить курьеру'), findsOneWidget);
+    expect(find.text('Корзина'), findsOneWidget);
+    tracker.value = [
+      {...order, 'mode': 'pickup', 'status': 'ready'},
+    ];
+    await t.pumpAndSettle();
+    expect(find.byIcon(Icons.storefront_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.phone_outlined), findsNothing);
+  });
   testWidgets(
     'Folded menu shows only the active order and calls only its assigned courier',
     (t) async {

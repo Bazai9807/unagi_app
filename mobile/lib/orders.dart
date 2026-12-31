@@ -244,6 +244,31 @@ class _TrackingBarState extends State<TrackingBar> {
       final o = rows.first;
       final step = stage(o['status']);
       final courier = o['courierPhone'] as String?;
+      final night = Theme.of(context).brightness == Brightness.dark;
+      final ink = night ? white : const Color(0xff271d18);
+      final secondary = night
+          ? const Color(0xffc7c4c3)
+          : const Color(0xff665951);
+      final accent = night ? const Color(0xffff994f) : orange;
+      final track = night ? const Color(0xff53545b) : const Color(0xffded8d4);
+      final pickup = o['mode'] == 'pickup';
+      final stale = o['stale'] == true;
+      final due = o['due'];
+      final status = stale
+          ? 'Статус уточняется'
+          : states[o['status']] ?? 'Уточняем';
+      final canCall =
+          o['mode'] == 'delivery' &&
+          o['status'] == 'delivering' &&
+          !stale &&
+          courier != null &&
+          RegExp(r'^\+7\d{10}$').hasMatch(courier);
+      final icons = [
+        Icons.schedule,
+        Icons.soup_kitchen_outlined,
+        pickup ? Icons.storefront_outlined : Icons.delivery_dining,
+        Icons.done_all,
+      ];
       return AnimatedSlide(
         offset: Offset(x, 0),
         duration: const Duration(milliseconds: 220),
@@ -264,110 +289,193 @@ class _TrackingBarState extends State<TrackingBar> {
               profile(context);
             }
           },
-          child: Material(
-            color: orange,
-            borderRadius: appCorners,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: appCorners,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: night
+                    ? const [
+                        Color(0xff352a25),
+                        Color(0xff222329),
+                        Color(0xff202127),
+                      ]
+                    : const [Color(0xfffff0df), white, Color(0xfffffaf6)],
+              ),
+              border: Border.all(color: accent.withValues(alpha: .23)),
+            ),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              padding: const EdgeInsets.fromLTRB(14, 10, 12, 8),
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '№ ${o['number']} · ${states[o['status']] ?? 'Уточняем'}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: white,
-                                fontWeight: FontWeight.bold,
-                              ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            status,
+                            style: TextStyle(
+                              color: ink,
+                              fontSize: 20,
+                              height: 1.15,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -.45,
                             ),
-                            Text(
-                              destination(o),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(
-                                context,
-                              ).textTheme.bodySmall?.copyWith(color: white),
-                            ),
-                            if (o['stale'] == true || o['due'] is int)
-                              Text(
-                                o['stale'] == true
-                                    ? 'Статус уточняется'
-                                    : 'К ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(o['due'])).format(context)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(
-                                  context,
-                                ).textTheme.bodySmall?.copyWith(color: white),
-                              ),
-                          ],
-                        ),
-                      ),
-                      if (o['mode'] == 'delivery' &&
-                          o['status'] == 'delivering' &&
-                          o['stale'] != true &&
-                          courier != null &&
-                          RegExp(r'^\+7\d{10}$').hasMatch(courier))
-                        IconButton(
-                          tooltip: 'Позвонить курьеру',
-                          color: white,
-                          icon: const Icon(Icons.phone_outlined),
-                          onPressed: () => external(
-                            context,
-                            Uri(scheme: 'tel', path: courier),
                           ),
                         ),
-                      if (widget.hasItems)
-                        SizedBox(
-                          width: 96,
-                          child: FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: white,
-                              foregroundColor: orange,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
+                      ),
+                      if (!stale && due is int)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 6),
+                          child: Text(
+                            'К ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(due)).format(context)}',
+                            style: TextStyle(
+                              color: accent,
+                              fontSize: 15,
+                              height: 1.15,
+                              fontWeight: FontWeight.bold,
                             ),
-                            onPressed: widget.onBasket,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
+                          ),
+                        ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: secondary,
+                      ),
+                    ],
+                  ),
+                  Text(
+                    '№ ${o['number']}  ·  ${destination(o)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: secondary,
+                      fontSize: 13,
+                      height: 1.2,
+                    ),
+                  ),
+                  SizedBox(
+                    height: 48,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Semantics(
+                            label: 'Этап ${step + 1} из 4',
+                            child: Row(
                               children: [
-                                const FittedBox(child: Text('Корзина')),
-                                FittedBox(child: Text(price(widget.total))),
+                                for (final (i, icon) in icons.indexed) ...[
+                                  if (i > 0)
+                                    Expanded(
+                                      child: AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 320,
+                                        ),
+                                        height: 3,
+                                        color: i <= step ? accent : track,
+                                      ),
+                                    ),
+                                  AnimatedContainer(
+                                    duration: const Duration(milliseconds: 260),
+                                    width: 28,
+                                    height: 28,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: i == step
+                                          ? orange
+                                          : i < step
+                                          ? accent.withValues(alpha: .15)
+                                          : track.withValues(alpha: .45),
+                                      boxShadow: i == step
+                                          ? [
+                                              BoxShadow(
+                                                color: accent.withValues(
+                                                  alpha: .16,
+                                                ),
+                                                spreadRadius: 4,
+                                              ),
+                                            ]
+                                          : null,
+                                    ),
+                                    child: Icon(
+                                      icon,
+                                      size: 17,
+                                      color: i == step
+                                          ? white
+                                          : i < step
+                                          ? accent
+                                          : secondary,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      for (final (i, icon) in [
-                        Icons.schedule,
-                        Icons.soup_kitchen_outlined,
-                        Icons.delivery_dining,
-                        Icons.done_all,
-                      ].indexed)
-                        Icon(
-                          icon,
-                          size: 18,
-                          color: i <= step ? white : Colors.white54,
-                        ),
-                    ],
-                  ),
-                  LinearProgressIndicator(
-                    value: step / 3,
-                    color: white,
-                    backgroundColor: Colors.white30,
+                        if (canCall)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 6),
+                            child: IconButton.filledTonal(
+                              style: IconButton.styleFrom(
+                                backgroundColor: accent.withValues(alpha: .14),
+                                foregroundColor: accent,
+                              ),
+                              tooltip: 'Позвонить курьеру',
+                              icon: const Icon(Icons.phone_outlined, size: 21),
+                              onPressed: () => external(
+                                context,
+                                Uri(scheme: 'tel', path: courier),
+                              ),
+                            ),
+                          ),
+                        if (widget.hasItems)
+                          Padding(
+                            padding: EdgeInsets.only(left: canCall ? 2 : 12),
+                            child: SizedBox(
+                              width: 88,
+                              height: 46,
+                              child: FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: orange,
+                                  foregroundColor: white,
+                                  shape: appShape,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                ),
+                                onPressed: widget.onBasket,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Text(
+                                        'Корзина',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          height: 1.15,
+                                        ),
+                                      ),
+                                      Text(
+                                        price(widget.total),
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          height: 1.25,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ],
               ),

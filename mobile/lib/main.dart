@@ -895,7 +895,7 @@ class _StoreState extends State<Store> {
   }
 
   double get orderHeight => hasOrder
-      ? 110 + (MediaQuery.textScalerOf(context).scale(14) - 14).clamp(0, 12) * 3
+      ? 124 + (MediaQuery.textScalerOf(context).scale(14) - 14).clamp(0, 12) * 3
       : 0;
   Widget hero(double top) {
     final slides = menu.covers;
