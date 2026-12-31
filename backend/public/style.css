@@ -70,3 +70,11 @@
 .orders-views{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:20px}
 .orders-views .dim{margin-inline-start:6px}
 #import-warning:not(:empty){padding:20px clamp(16px,3vw,48px) 0}
+[data-delays]{display:grid;gap:10px;margin-bottom:18px}
+.delay-card{display:grid;grid-template-columns:1fr 1.3fr 1fr auto;align-items:center;text-align:left;gap:16px;padding:15px 18px;font:inherit;font-size:14px;line-height:1.55;border:1px solid #efc697;background:#fff5e9;color:#583717;border-radius:12px;cursor:pointer;overflow-wrap:anywhere}
+.delay-card b,.delay-card span:last-child{color:#ae4000}
+.delay-card strong{display:block}
+.delay-card span:first-child strong{display:inline}
+.delay-card span:last-child{font-size:22px}
+.delay-card:hover,.delay-card:focus-visible{border-color:#c94d00;background:#ffecd5}
+@media(max-width:760px){.delay-card{grid-template-columns:1fr auto;gap:6px}.delay-card span{grid-column:1}.delay-card span:last-child{grid-column:2;grid-row:1/4}}

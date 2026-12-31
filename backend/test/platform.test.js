@@ -143,6 +143,23 @@ test('logout revokes server session immediately',async()=>{
   const headers=await login('operator@unagi.local');assert.equal((await req(headers,'POST','/api/auth/logout')).statusCode,200);assert.equal((await req(headers,'GET','/api/auth/me')).statusCode,401);
 });
 
+test('guest segments respect tenant and owner permissions',async()=>{
+  const url='/api/admin/unagi/guest-segments?segment=new&page=1';
+  // Keep the segment client independent of the shared portal rate limit.
+  const getSegments=headers=>app.inject({headers,url,remoteAddress:'192.0.2.18'});
+  const uid=id(),phone='+70000001234';
+  await db.query("INSERT INTO customers(id,tenant_id,phone_hash,phone_encrypted) VALUES($1,'unagi',$1,$2)",[uid,seal(phone,config.key)]);
+  try{
+    for(const headers of [owner,platform]){
+      const result=await getSegments(headers);
+      assert.equal(result.statusCode,200,result.body);
+      assert.ok(result.json().guests.some(g=>g.phone===phone&&g.orders===0));
+      assert.ok(result.json().counts.new>=1);
+    }
+    for(const headers of [operator,other])assert.equal((await getSegments(headers)).statusCode,403);
+  }finally{await db.query('DELETE FROM customers WHERE id=$1',[uid]);}
+});
+
 test('business owner can filter preorders only within their business',async()=>{
   const url='/api/admin/unagi/orders?page=1&preorders=yes&dateBy=delivery&from=2026-12-31&to=2026-12-31&fulfillment=pickup&statuses=accepted';
   const response=await req(owner,'GET',url);

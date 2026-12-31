@@ -14,8 +14,8 @@
   let orderFilters={number:'',branch:'',from:'',to:'',fulfillment:'',payment:''},orderStatuses=[],orderPage=1,orderRequest=0,reportDrill=null;
   const moscowToday=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'});
   let filters={from:moscowToday.slice(0,8)+'01',to:moscowToday};
-  const nav=[['overview','📊','Обзор'],['tenants','🏢','Бизнесы'],['invitations','✉️','Приглашения'],['orders','📦','Заказы'],['deletionRequests','🗑','Удаление аккаунтов'],['brands','🍣','Бренды и точки'],['legalEntity','🏢','Продавцы'],['catalog','📖','Меню'],['push','🔔','Уведомления'],['loyalty','🎁','Лояльность'],['appSettings','📱','Настройки приложения'],['appearance','🎨','Оформление'],['reports','📖','Аналитика'],['team','👥','Сотрудники'],['billing','🧾','Тариф и счета'],['integrations','🔗','Интеграции'],['audit','📋','Журнал действий'],['mail','✉️','Письма'],['security','🔒','Безопасность']];
-  function allowed(key){if(['tenants','mail','invitations'].includes(key))return user.role==='platform';if(key==='integrations')return ['platform','owner'].includes(user.role);if(['team','billing'].includes(key))return ['platform','owner'].includes(user.role);if(['reports'].includes(key))return ['platform','owner','manager','analyst'].includes(user.role);if(['appSettings','audit','billing','push','loyalty','appearance','payments','brands','legalEntity','deletionRequests'].includes(key))return ['platform','owner','manager'].includes(user.role);return true;}
+  const nav=[['overview','📊','Обзор'],['tenants','🏢','Бизнесы'],['invitations','✉️','Приглашения'],['orders','📦','Заказы'],['deletionRequests','🗑','Удаление аккаунтов'],['brands','🍣','Бренды и точки'],['legalEntity','🏢','Продавцы'],['catalog','📖','Меню'],['push','🔔','Уведомления'],['guests','👤','Сегменты гостей'],['loyalty','🎁','Лояльность'],['appSettings','📱','Настройки приложения'],['appearance','🎨','Оформление'],['reports','📖','Аналитика'],['team','👥','Сотрудники'],['billing','🧾','Тариф и счета'],['integrations','🔗','Интеграции'],['audit','📋','Журнал действий'],['mail','✉️','Письма'],['security','🔒','Безопасность']];
+  function allowed(key){if(['tenants','mail','invitations'].includes(key))return user.role==='platform';if(key==='integrations')return ['platform','owner'].includes(user.role);if(['team','billing','guests'].includes(key))return ['platform','owner'].includes(user.role);if(['reports'].includes(key))return ['platform','owner','manager','analyst'].includes(user.role);if(['appSettings','audit','billing','push','loyalty','appearance','payments','brands','legalEntity','deletionRequests'].includes(key))return ['platform','owner','manager'].includes(user.role);return true;}
   function toast(message){$('#toast').textContent=message;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),4000);}
   async function api(path,options={}){
     const headers={...(options.body?{'content-type':'application/json'}:{}),...(user?{'x-csrf-token':user.csrf}:{}),...options.headers};
@@ -45,7 +45,7 @@
   function renderSecurity(target){
       target.innerHTML=heading('Безопасность','Защита доступа к кабинету.')+panel('Ваша сессия',`<div class="panel-body"><p>${esc(user.email)} · ${esc(label(user.role))}</p><p class="sub">Сессия действует до 8 часов. Cookie недоступна JavaScript.</p><div class="section-space">${button('Выйти','logout')}</div></div>`);
   }
-  async function loadPage(){if(!allowed(page))page='overview';shell();checkDelays();checkImport();try{const target=$('#content');if(page==='security'){renderSecurity(target);return;}const snapshot=await api(endpoint('overview'));if(!target.isConnected)return;overview=snapshot;
+  async function loadPage(){if(!allowed(page))page='overview';shell();if(page!=='orders')checkDelays();checkImport();try{const target=$('#content');if(page==='security'){renderSecurity(target);return;}const snapshot=await api(endpoint('overview'));if(!target.isConnected)return;overview=snapshot;
     if(page==='overview'){
       const canReport=allowed('reports');const report=canReport?await api(endpoint('reports?'+reportQuery())):null;
       const orders=await api(endpoint('orders?mode='+mode));
@@ -59,9 +59,7 @@
       const invitations=await api('/platform/invitations');
       target.innerHTML=heading('Приглашения владельцев','Ссылка показывается один раз. Передайте её клиенту лично.',button('+ Приглашение','new-invitation','',true))+panel('Приглашения',table(['Почта','Действует до','Состояние',''],invitations.map(i=>[esc(i.email),date(i.expires_at),i.consumed_at?'Принято':i.revoked_at?'Отозвано':new Date(i.expires_at)<=new Date()?'Истекло':'Ожидает',!i.consumed_at&&!i.revoked_at?button('Отозвать','revoke-invitation',`data-id="${i.id}"`):''])));
     }else if(page==='orders'){
-      target.innerHTML=`${reportDrill?`<div class="report-drill-head">${button("← К аналитике","report-back")}<strong>${esc(reportDrill.title)}</strong><span class="dim">${esc(filters.from)} — ${esc(filters.to)} · Москва</span></div>`:""}${reportDrill?'':`<div class="orders-views" role="group" aria-label="Вид заказов">
-        ${button('Все заказы','orders-view',`data-view="all" aria-pressed="${!orderFilters.preorders}"`,!orderFilters.preorders)}
-        ${orderFilters.preorders?'<span class="dim">К назначенному времени · время московское</span>':''}</div>`}<form id="order-filters" class="filter-row order-filters">
+      target.innerHTML=`${reportDrill?`<div class="report-drill-head">${button("← К аналитике","report-back")}<strong>${esc(reportDrill.title)}</strong><span class="dim">${esc(filters.from)} — ${esc(filters.to)} · Москва</span></div>`:""}${orderFilters.preorders&&!reportDrill?'<div class="orders-views dim">К назначенному времени · время московское</div>':''}<form id="order-filters" class="filter-row order-filters">
         ${field('number','Номер заказа',orderFilters.number,'search','placeholder="Номер iiko" maxlength="30"')}
         ${select('branch','Точка',orderFilters.branch,[['','Все точки'],...overview.branches.map(b=>[b.id,b.data.name])])}
         ${reportDrill?'':select('dateBy','Фильтр по дате',orderFilters.dateBy||'created',[['created','Создания'],['delivery','Получения']])}
@@ -70,7 +68,7 @@
         ${select('payment','Оплата',orderFilters.payment,[['','Все'],['paid','Оплачен'],['unpaid','Не оплачен'],['refunded','Возвращён']])}
         <button type="submit" class="btn primary">Применить</button>${button('Сбросить','orders-reset')}</form>
         <div class="order-statuses" aria-label="Статусы заказов"></div><div id="order-results" aria-live="polite"></div>`;
-      await loadOrderResults();
+      checkDelays();await loadOrderResults();
     }else if(page==='deletionRequests'){
       const requests=await api(endpoint('account-deletion-requests'));
       target.innerHTML=heading('Запросы на удаление аккаунтов','Заявки покупателей UNAGI.',button('Обновить','refresh'))+
@@ -109,6 +107,9 @@
       target.querySelectorAll('[data-stop]').forEach(b=>b.onclick=async()=>{try{await api(path+'/'+b.dataset.stop+'/cancel',{method:'POST',body:{}});location.reload();}catch(err){alert(err.message);}});
     }else if(page==='loyalty'){
       pageRows=await api(endpoint('promo'));target.innerHTML=heading('Лояльность','Баланс, начисления и списания — в iikoCard.',button('+ Промокод','create','data-kind="promo"',true))+notice('iikoCard пока не подключён','Лимиты сохраняются, но не создают собственный бонусный баланс. Промокод начнёт работать только после подтверждённой интеграции с iikoCard.',true)+panel('Лимиты применения бонусов',table(['Бренд','Лимит на заказ',''],overview.brands.map(b=>[esc(b.data.name),b.data.bonusLimit+(b.data.bonusLimitType==='percent'?' %':' бонусов'),button('Изменить','edit',`data-kind="brand" data-id="${b.id}"`)])))+panel('Промокоды',pageRows.length?table(['Код','Название','Бренд',''],pageRows.map(r=>[esc(r.data.code),esc(r.data.name),esc(brandName(r.data.brandId)),button('Настроить','edit',`data-kind="promo" data-id="${r.id}"`)])):empty('Промокоды ещё не добавлены','Настройте соответствие акции iikoCard'));
+    }else if(page==='guests'){
+      target.innerHTML=heading('Сегменты гостей','Зарегистрированные гости вашего бизнеса. Учитываются завершённые заказы. Один гость может входить в несколько сегментов.',button('Настроить иконки','nav','data-page="appSettings"'))+'<div id="guest-list"></div>';
+      await showGuests('all',1);
     }else if(page==='appSettings'){await renderAppIcons({target,path:endpoint('app-icons'),api,heading,panel,toast});}
     else if(page==='appearance'){await appearance(target);}
     else if(page==='reports'){
@@ -423,6 +424,7 @@
       orderStatuses=[];orderPage=1;await loadPage();
       if(scrollLeft&&$('.order-statuses'))$('.order-statuses').scrollLeft=scrollLeft;
     }
+    else if(a==='guest-list')await showGuests(b.dataset.segment,Number(b.dataset.page));
     else if(a==='order')await orderDialog(b.dataset.id);
     else if(a==='brand-theme'){selectedBrand=b.dataset.id;page='appearance';await loadPage();}
     else if(a==='palette'){
@@ -570,6 +572,21 @@
     else if(a==='queue-mail'){const result=await api('/platform/mail/reminders',{method:'POST'});toast('Писем добавлено: '+result.queued);await loadPage();}
     else if(a==='export'){const response=await fetch('/api'+endpoint('reports?'+reportQuery()+'&format=csv'),{credentials:'same-origin'});if(!response.ok)throw new Error('Экспорт не выполнен');const url=URL.createObjectURL(await response.blob());const link=document.createElement('a');link.href=url;link.download='unagi-orders.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   }catch(error){toast(error.message);}finally{if(b.isConnected)b.disabled=false;}});
+  async function showGuests(segment,n){
+    const target=$('#guest-list'),token=String(++guestRequest);
+    target.dataset.request=token;
+    const data=await api(endpoint('guest-segments?segment='+encodeURIComponent(segment)+'&page='+n));
+    if(!target.isConnected||target.dataset.request!==token)return;
+    const names={all:'Все гости',new:'Без завершённых заказов',regular:'От 3 заказов',inactive:'Без заказов более 30 дней'};
+    const control=(title,key,num,attr='')=>button(title,'guest-list',`data-segment="${key}" data-page="${num}" ${attr}`);
+    const tabs=Object.entries(names).map(([key,title])=>control(title+' · '+data.counts[key],key,1,`aria-pressed="${segment===key}"`)).join('');
+    const list=data.guests.map(g=>[esc(g.name||'Имя не указано'),esc(g.phone||'—'),g.orders,g.last?orderDate(g.last):'—']);
+    const pages=Math.ceil(data.counts[segment]/20);
+    target.innerHTML=`<div class="order-statuses" role="group" aria-label="Сегменты гостей">${tabs}</div>`+
+      panel(names[segment],list.length?table(['Гость','Телефон','Заказов','Последний заказ · МСК'],list):empty('Нет гостей','В этом сегменте пока нет гостей'))+
+      (pages>1?`<nav class="orders-pagination">${control('Назад',segment,n-1,n===1?'disabled':'')} ${n} / ${pages} ${control('Далее',segment,n+1,n>=pages?'disabled':'')}</nav>`:'');
+  }
+  let guestRequest=0;
   async function checkDelays(){
     const content=$('#content'),scope=tenant;
     if(!content||!user||!['platform','owner','manager','operator'].includes(user.role))return;
@@ -579,7 +596,14 @@
       content.querySelector('[data-delays]')?.remove();
       if(!list.length)return;
       const box=document.createElement('div');box.dataset.delays='';box.setAttribute('role','alert');
-      box.innerHTML=notice('Задержка заказа',list.map(o=>'№ '+o.number+' · '+o.branch+' · '+Math.max(1,Math.floor((Date.now()-o.due)/60000))+' мин').join(' / '),true);
+      box.innerHTML=list.map(o=>{
+        const address=o.mode==='delivery'?esc(o.customer?.address||'Адрес не указан'):'';
+        return `<button type="button" class="delay-card" data-action="order" data-id="${esc(o.id)}">
+          <span><strong>Заказ № ${esc(o.number)}</strong> · ${esc(o.branch)}<br><b>Задержка ${Math.max(1,Math.floor((Date.now()-o.due)/60000))} мин</b></span>
+          <span><strong>${esc(label(o.mode))}</strong>${address}</span>
+          <span><strong>${esc(o.customer?.name||'Имя не указано')}</strong>${esc(o.customer?.phone||'Телефон не указан')}</span>
+          <span aria-hidden="true">→</span></button>`;
+      }).join('');
       content.prepend(box);
     }catch{}
   }

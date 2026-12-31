@@ -21,16 +21,22 @@ test('customer tracking scoped to session, admin only sees fresh delays',async t
   app.decorate('customer',async req=>{req.customer={tenant_id:'tenant',customer_id:'customer'};});
   app.decorate('scope',async()=> 'tenant');
   let fresh=true;
+  const key='aa'.repeat(32),customer={name:'Guest',phone:'+70000000001',address:'Street 1'};
   const db={async query(sql,args){
     if(sql.includes('o.customer_id=$2'))assert.deepEqual(args,['tenant','customer']);
     assert(sql.includes("o.mode='live'"));
-    return {rows:[{...row,data:{...row.data,estimatedAt:Date.now()-1,checkedAt:fresh?Date.now():0}}]};
+    return {rows:[{...row,data:{...row.data,guestDetails:seal(customer,key),estimatedAt:Date.now()-1,checkedAt:fresh?Date.now():0}}]};
   }};
-  registerTracking(app,db,{},null);
+  registerTracking(app,db,{key},null);
   const a=(await app.inject('/api/public/tenant/orders/active')).json();
   assert.equal(a.orders[0].phone,'');
   assert.equal(a.orders[0].courierPhone,'');
-  assert.equal((await app.inject('/api/admin/tenant/delays')).json().length,1);
+  const delays=(await app.inject('/api/admin/tenant/delays')).json();
+  assert.equal(delays.length,1);
+  assert.deepEqual(delays[0].customer,customer);
+  assert.equal(delays[0].id,row.id);
+  assert.equal(delays[0].mode,'delivery');
+  assert.equal(delays[0].phone,undefined);
   fresh=false;
   assert.equal((await app.inject('/api/admin/tenant/delays')).json().length,0);
 });

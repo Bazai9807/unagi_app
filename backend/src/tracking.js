@@ -1,3 +1,4 @@
+import {adminOrderView} from './admin-orders.js';
 import {orderDetails,refreshDetails} from './order-details.js';
 import {one,rows,record} from './db.js';
 import {unseal} from './security.js';
@@ -51,8 +52,14 @@ export function registerTracking(app,db,config,apply){
   });
   app.get('/api/admin/:tenant/delays',async req=>{
     const tenant=await app.scope(req,['owner','manager','operator']);
-    const orders=await rows(db,selection+' AND o.tenant_id=$1 AND '+active,[tenant]);
-    return orders.map(r=>summary(r)).filter(r=>r.late&&!r.stale).map(({number,branch,due})=>({number,branch,due}));
+    const orders=await rows(db,`SELECT o.*,c.profile_encrypted,c.phone_encrypted FROM orders o
+      LEFT JOIN customers c ON c.tenant_id=o.tenant_id AND c.id=o.customer_id
+      WHERE o.mode='live' AND o.tenant_id=$1 AND ${active}`,[tenant]);
+    return orders.flatMap(row=>{
+      const {id,number,branch,due,mode,late,stale}=summary(row);
+      if(!late||stale)return [];
+      return [{id,number,branch,due,mode,customer:adminOrderView(row,config.key).customer}];
+    }).sort((a,b)=>a.due-b.due);
   });
   if(!config.production)return;
   let running;
