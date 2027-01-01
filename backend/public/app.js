@@ -81,7 +81,7 @@
     return {report,previous,filters};
   }
   const context=()=>({user,overview,label,date,rub,orderDate,api,toast,tenant});
-  async function loadPage(){
+  async function loadPage(segmentId){
     if(!allowed(page))page='overview';
     remember();
     delays=[];syncInfo=null;lastCounts=undefined;
@@ -133,7 +133,7 @@
             appSettings:[endpoint('app-icons'),UnagiAdmin.icons],
             guestSync:[endpoint('guest-segments/sync/settings'),UnagiAdmin.sync]
           }[page];
-          return draw(target,{...ctx,path,data:await api(path)});
+          return draw(target,{...ctx,path,segmentId,data:await api(path)});
         }
         case 'loyalty':return business(await api(endpoint('promo')));
         case 'guests':case 'segments':return await guestPage(target,undefined,guestViews[page]);
@@ -449,7 +449,7 @@
   document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b||b.disabled)return;e.preventDefault();const a=b.dataset.action;try{
     if(a==='switch-business'){tenant=b.dataset.id;restore();page='overview';await loadPage();}
     else if(a==='period-today'){const now=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'});filters={...filters,from:now,to:now};await loadPage();}
-    else if(a==='nav'){if(b.dataset.page==='orders'&&reportDrill){orderFilters={};orderStatuses=[];orderPage=1;reportDrill=null;}page=b.dataset.page;await loadPage();}
+    else if(a==='nav'){if(b.dataset.page==='orders'&&reportDrill){orderFilters={};orderStatuses=[];orderPage=1;reportDrill=null;}page=b.dataset.page;await loadPage(b.dataset.segment);}
     else if(a==='report-back'){page='reports';await loadPage();}
     else if(a==='report-drill'){
       const kind=b.dataset.kind,value=b.dataset.value;reportDrill={kind,title:b.dataset.title};orderFilters={from:filters.from,to:filters.to,branch:filters.branch||''};orderStatuses=[];orderPage=1;

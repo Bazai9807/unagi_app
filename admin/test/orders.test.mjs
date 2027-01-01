@@ -22,7 +22,7 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
       const file=path==='/business'?'index.html':path.slice(8);
       const contentType={js:'application/javascript',css:'text/css',html:'text/html',png:'image/png'}[file.split('.').at(-1)];
       const body=await readFile(new URL('../../backend/public/'+file,import.meta.url));
-      return route.fulfill({body,contentType,headers:{'Content-Security-Policy':"default-src 'self';script-src 'self';style-src 'self'"}});
+      return route.fulfill({body,contentType,headers:{'Content-Security-Policy':"default-src 'self';script-src 'self';style-src 'self';img-src 'self' data:"}});
     }
     let json=[];
     if(path==='/api/auth/me')json={id:'u',tenantId:'demo',role,name:'Тест',csrf:'test'};
@@ -37,7 +37,8 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     if(path.endsWith('/themes/brand'))json={data:{draft:{secondary:'#ffffff'},history:[]}};
     if(path.endsWith('/app-icons'))json={revision:2,rules:[],manual:[]};
     if(path.endsWith('/customer-auth'))json={telegramDirect:{},telegram:{},whatsapp:{}};
-    if(path.endsWith('/push'))json={jobs:[],enabled:false};
+    if(path.endsWith('/push'))json={jobs:[{kind:'marketing',title:'Тестовая рассылка',segment:'VIP',guests:2,total:3,received:2,reached:1,sent:3,clicked:1,opened:1,failed:0,skipped:0,expanded:true,due:'2027-01-01T10:00:00Z'}],enabled:true,segments:[{name:'VIP',id:'s',revision:4}],kind:url.searchParams.get('kind')||'marketing',summary:{jobs:1,opened:1,received:2,sent:3,failed:0}};
+    if(path.endsWith('/push/preview'))json={guests:1,devices:2};
     if(path.endsWith('/order-import-status'))json=[{synced:'2027-01-01T10:00:00Z',warning:false}];
     if(path.endsWith('/delays'))json=[{id:order.id,number:14,branch:'Точка',attention:'Проверить возврат оплаты'}];
     if(path.endsWith('/orders/sample'))json={...order,payment_status:'paid',total:12345,
@@ -146,6 +147,19 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     if(key==='push'){
       await page.locator('#pushForm [name=title]').fill('Проверка');
       assert.match(await page.locator('.notification-phone').innerText(),/Проверка/);
+      await page.locator('#pushForm [name=body]').fill('Фото в сообщении');
+      await page.locator('#pushForm [name=audience]').selectOption('seg:s');
+      await page.locator('#pushForm input[type=file]').setInputFiles({name:'roll.png',mimeType:'image/png',buffer:await readFile(new URL('../../backend/public/unagi-roll.png',import.meta.url))});
+      await page.locator('.push-picture').waitFor();
+      const check=page.waitForRequest('**/push/preview');
+      const sent=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/push'));
+      page.once('dialog',d=>d.accept());
+      await page.locator('#pushForm [type=submit]').click();
+      assert.equal((await check).postDataJSON().revision,4);
+      const message=(await sent).postDataJSON();
+      assert.equal(message.segmentId,'s');assert.equal(message.audience,'segment');
+      assert.match(message.image,/^data:image\/jpeg/);
+      assert.match(await page.locator('.push-stats').innerText(),/50/);
     }
     if(key==='segments'){
       await page.getByRole('button',{name:'Постоянные',exact:true}).click();

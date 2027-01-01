@@ -182,6 +182,7 @@ class _AccountState extends State<Account> {
     profileCache.clear();
     bearer = result['token'];
     unawaited(tracker.syncIcon());
+    unawaited(guestPush.sync());
     unawaited(tracker.firstPermission(login: true));
     unawaited(tracker.refresh());
     await load();
@@ -503,6 +504,10 @@ class _AccountState extends State<Account> {
                 value: tracker.allowed,
                 onChanged: (enabled) => tracker.permission(ctx, enabled),
               ),
+            if (guest != null)
+              const PushSwitch('marketing', 'Акции и предложения'),
+            if (guest != null)
+              const PushSwitch('loyalty', 'Бонусы и лояльность'),
             ListTile(
               leading: const Icon(Icons.delivery_dining),
               title: const Text('Доставка и самовывоз'),

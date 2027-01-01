@@ -58,6 +58,7 @@ class Tracker extends ValueNotifier<List<Json>> {
           (await SharedPreferences.getInstance()).getBool('unagi.notify') ??
           false;
     } catch (_) {}
+    await guestPush.init();
   }
 
   bool requesting = false;
@@ -81,25 +82,28 @@ class Tracker extends ValueNotifier<List<Json>> {
     }
   }
 
+  Future<bool> requestPermission() async =>
+      await plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >()
+          ?.requestNotificationsPermission() ??
+      await plugin
+          .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin
+          >()
+          ?.requestPermissions(alert: true, badge: true, sound: true) ??
+      false;
   Future<void> permission(BuildContext? context, bool enabled) async {
     await ready;
-    final granted = !enabled
-        ? false
-        : await plugin
-                  .resolvePlatformSpecificImplementation<
-                    AndroidFlutterLocalNotificationsPlugin
-                  >()
-                  ?.requestNotificationsPermission() ??
-              await plugin
-                  .resolvePlatformSpecificImplementation<
-                    IOSFlutterLocalNotificationsPlugin
-                  >()
-                  ?.requestPermissions(alert: true, badge: true, sound: true) ??
-              false;
+    final granted = enabled && await requestPermission();
     allowed = granted;
     if (!enabled) {
+      await guestPush.disable('orders');
+    }
+    unawaited(guestPush.sync());
+    if (!enabled) {
       if (android) await service.invokeMethod('stop');
-      await plugin.cancelAll();
     }
     if (granted) unawaited(refresh());
     await (await SharedPreferences.getInstance()).setBool(
@@ -118,12 +122,10 @@ class Tracker extends ValueNotifier<List<Json>> {
         SnackBar(
           content: Text(
             granted
-                ? android
-                      ? 'Уведомления о заказах включены'
-                      : 'Уведомления включены при работе приложения'
+                ? 'Уведомления о заказах включены'
                 : enabled
                 ? 'Проверьте разрешение в настройках телефона'
-                : 'Уведомления отключены',
+                : 'Уведомления о заказах отключены',
           ),
         ),
       );
@@ -133,6 +135,7 @@ class Tracker extends ValueNotifier<List<Json>> {
   Future<void> clear() async {
     profileCache.clear();
     bearer = null;
+    await guestPush.clear();
     unawaited(syncIcon());
     value = [];
     await vault.delete(key: 'session');
@@ -171,7 +174,7 @@ class Tracker extends ValueNotifier<List<Json>> {
         }
         return;
       }
-      if (allowed) {
+      if (allowed && !guestPush.remoteOrders) {
         for (final o in rows) {
           if (owner != bearer) return;
           final prev = prior[o['id']];

@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AB3400000000000000000001 = {isa = PBXBuildFile; productRef = AB3400000000000000000002; };
+		AB3400000000000000000003 = {isa = PBXBuildFile; fileRef = AB3400000000000000000004; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		AB3400000000000000000005 = {isa = PBXBuildFile; fileRef = AB3400000000000000000006; };
+		AB3400000000000000000007 = {isa = PBXBuildFile; fileRef = AB3400000000000000000008; };
+		AB3400000000000000000009 = {isa = PBXBuildFile; fileRef = AB3400000000000000000008; };
+		AB3400000000000000000026 = {isa = PBXBuildFile; productRef = AB3400000000000000000025; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
@@ -19,6 +25,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		AB3400000000000000000016 = {isa = PBXContainerItemProxy; containerPortal = 97C146E61CF9000F007C117D; proxyType = 1; remoteGlobalIDString = AB3400000000000000000013; remoteInfo = PushService; };
 		331C8085294A63A400263BE5 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
@@ -29,6 +36,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		AB3400000000000000000012 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (AB3400000000000000000003, ); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
 		9705A1C41CF9048500538489 /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -42,6 +50,10 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		AB3400000000000000000004 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = PushService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		AB3400000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
+		AB3400000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushEvent.swift; sourceTree = "<group>"; };
+		AB3400000000000000000010 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
@@ -67,12 +79,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */,
+				AB3400000000000000000001, AB3400000000000000000026,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		AB3400000000000000000011 = {isa = PBXGroup; children = (AB3400000000000000000006, AB3400000000000000000008, AB3400000000000000000010, ); path = PushService; sourceTree = "<group>"; };
 		331C8082294A63A400263BE5 /* RunnerTests */ = {
 			isa = PBXGroup;
 			children = (
@@ -97,6 +111,7 @@
 			isa = PBXGroup;
 			children = (
 				9740EEB11CF90186004384FC /* Flutter */,
+				AB3400000000000000000011,
 				97C146F01CF9000F007C117D /* Runner */,
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
@@ -107,6 +122,7 @@
 			isa = PBXGroup;
 			children = (
 				97C146EE1CF9000F007C117D /* Runner.app */,
+				AB3400000000000000000004,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
 			);
 			name = Products;
@@ -131,6 +147,7 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		AB3400000000000000000013 = {isa = PBXNativeTarget; buildConfigurationList = AB3400000000000000000014; buildPhases = (AB3400000000000000000015, ); buildRules = (); dependencies = (); name = PushService; productName = PushService; productReference = AB3400000000000000000004; productType = "com.apple.product-type.app-extension"; };
 		331C8080294A63A400263BE5 /* RunnerTests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 331C8087294A63A400263BE5 /* Build configuration list for PBXNativeTarget "RunnerTests" */;
@@ -156,16 +173,17 @@
 				97C146EA1CF9000F007C117D /* Sources */,
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
+				AB3400000000000000000012, AB3400000000000000000021,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 			);
 			buildRules = (
 			);
-			dependencies = (
-			);
+			dependencies = (AB3400000000000000000017, );
 			name = Runner;
 			packageProductDependencies = (
 				78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */,
+				AB3400000000000000000002, AB3400000000000000000025,
 			);
 			productName = Runner;
 			productReference = 97C146EE1CF9000F007C117D /* Runner.app */;
@@ -201,12 +219,14 @@
 			);
 			mainGroup = 97C146E51CF9000F007C117D;
 			packageReferences = (
+				AB3400000000000000000022,
 				781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage" */,
 			);
 			productRefGroup = 97C146EF1CF9000F007C117D /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				AB3400000000000000000013,
 				97C146ED1CF9000F007C117D /* Runner */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
 			);
@@ -235,6 +255,16 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		AB3400000000000000000021 = {
+		 isa = PBXShellScriptBuildPhase;
+		 alwaysOutOfDate = 1;
+		 buildActionMask = 2147483647;
+		 files = ();
+		 name = "Copy optional Firebase configuration";
+		 runOnlyForDeploymentPostprocessing = 0;
+		 shellPath = /bin/sh;
+		 shellScript = "set -e\nsrc=\"$PROJECT_DIR/Runner/GoogleService-Info.plist\"\nout=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/GoogleService-Info.plist\"\nif [ -f \"$src\" ]; then /bin/cp \"$src\" \"$out\"; else /bin/rm -f \"$out\"; fi\n";
+		};
 		3B06AD1E1E4923F5004D2608 /* Thin Binary */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -269,6 +299,7 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		AB3400000000000000000015 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB3400000000000000000005, AB3400000000000000000007, ); runOnlyForDeploymentPostprocessing = 0; };
 		331C807D294A63A400263BE5 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -282,6 +313,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
+				AB3400000000000000000009,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 			);
@@ -290,6 +322,7 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		AB3400000000000000000017 = {isa = PBXTargetDependency; target = AB3400000000000000000013; targetProxy = AB3400000000000000000016; };
 		331C8086294A63A400263BE5 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 97C146ED1CF9000F007C117D /* Runner */;
@@ -317,6 +350,60 @@
 /* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
+		AB3400000000000000000018 = {
+		 isa = XCBuildConfiguration;
+		 baseConfigurationReference = 9740EEB21CF90195004384FC;
+		 buildSettings = {
+		   APPLICATION_EXTENSION_API_ONLY = YES;
+		   CODE_SIGN_STYLE = Automatic;
+		   CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+		   INFOPLIST_FILE = PushService/Info.plist;
+		   IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+		   LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+		   PRODUCT_BUNDLE_IDENTIFIER = ru.unagi.unagiPilot.PushService;
+		   PRODUCT_NAME = "$(TARGET_NAME)";
+		   SKIP_INSTALL = YES;
+		   SWIFT_VERSION = 5.0;
+		   TARGETED_DEVICE_FAMILY = "1,2";
+		 };
+		 name = Debug;
+		};
+		AB3400000000000000000019 = {
+		 isa = XCBuildConfiguration;
+		 baseConfigurationReference = 7AFA3C8E1D35360C0083082E;
+		 buildSettings = {
+		   APPLICATION_EXTENSION_API_ONLY = YES;
+		   CODE_SIGN_STYLE = Automatic;
+		   CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+		   INFOPLIST_FILE = PushService/Info.plist;
+		   IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+		   LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+		   PRODUCT_BUNDLE_IDENTIFIER = ru.unagi.unagiPilot.PushService;
+		   PRODUCT_NAME = "$(TARGET_NAME)";
+		   SKIP_INSTALL = YES;
+		   SWIFT_VERSION = 5.0;
+		   TARGETED_DEVICE_FAMILY = "1,2";
+		 };
+		 name = Release;
+		};
+		AB3400000000000000000020 = {
+		 isa = XCBuildConfiguration;
+		 baseConfigurationReference = 7AFA3C8E1D35360C0083082E;
+		 buildSettings = {
+		   APPLICATION_EXTENSION_API_ONLY = YES;
+		   CODE_SIGN_STYLE = Automatic;
+		   CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+		   INFOPLIST_FILE = PushService/Info.plist;
+		   IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+		   LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+		   PRODUCT_BUNDLE_IDENTIFIER = ru.unagi.unagiPilot.PushService;
+		   PRODUCT_NAME = "$(TARGET_NAME)";
+		   SKIP_INSTALL = YES;
+		   SWIFT_VERSION = 5.0;
+		   TARGETED_DEVICE_FAMILY = "1,2";
+		 };
+		 name = Profile;
+		};
 		249021D3217E4FDB00AE95B9 /* Profile */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -378,6 +465,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -559,6 +647,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -581,6 +670,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -597,6 +687,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		AB3400000000000000000014 = {isa = XCConfigurationList; buildConfigurations = (AB3400000000000000000018, AB3400000000000000000019, AB3400000000000000000020, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		331C8087294A63A400263BE5 /* Build configuration list for PBXNativeTarget "RunnerTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -629,6 +720,9 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+    AB3400000000000000000022 = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/firebase/firebase-ios-sdk.git"; requirement = {kind = upToNextMajorVersion; minimumVersion = 12.0.0; }; };
+/* End XCRemoteSwiftPackageReference section */
 /* Begin XCLocalSwiftPackageReference section */
 		781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage" */ = {
 			isa = XCLocalSwiftPackageReference;
@@ -637,6 +731,8 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		AB3400000000000000000002 = {isa = XCSwiftPackageProductDependency; package = AB3400000000000000000022; productName = FirebaseMessaging; };
+		AB3400000000000000000025 = {isa = XCSwiftPackageProductDependency; package = AB3400000000000000000022; productName = FirebaseCore; };
 		78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = FlutterGeneratedPluginSwiftPackage;

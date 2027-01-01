@@ -106,7 +106,7 @@ public final class OrderTracker extends Service {
             JSONObject o=orders.getJSONObject(i);
             String key=o.getString("id"),status=o.getString("status");
             String old=seen.put(key,status);
-            if(old!=null&&!old.equals(status)){
+            if(old!=null&&!old.equals(status)&&!GuestPush.remoteOrders(this)){
                 String number="Заказ № "+o.optString("number");
                 boolean complete="delivered".equals(status)||"closed".equals(status);
                 Notification.Builder notice=complete?progressNotification(CHANGE,o,number+" · "+label(status),"Спасибо за заказ!"):

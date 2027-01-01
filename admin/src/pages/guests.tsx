@@ -458,6 +458,11 @@ export function Guests(c: GuestProps) {
                 <button type="button" className="btn primary" disabled={saving} onClick={save}>
                   {editing ? 'Сохранить изменения' : 'Сохранить сегмент'}
                 </button>
+                {editing && (
+                  <Action action="nav" data-page="push" data-segment={editing.id}>
+                    Рассылка по сохранённому сегменту
+                  </Action>
+                )}
               </div>
               <p className="dim">
                 Суммы и даты учитывают завершённые заказы. Время московское. Условия по блюду, точке, бренду и

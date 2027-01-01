@@ -37,6 +37,7 @@ export 'features/checkout/address_suggestions.dart';
 part 'features/menu/details.dart';
 part 'features/profile/account.dart';
 part 'features/orders/orders.dart';
+part 'features/orders/push.dart';
 part 'features/checkout/receive.dart';
 part 'features/profile/settings.dart';
 part 'features/menu/for_you.dart';
@@ -109,6 +110,7 @@ class _UnagiState extends State<Unagi> with WidgetsBindingObserver {
       tick();
       restaurant.refresh();
       tracker.refresh();
+      unawaited(tracker.ready.then((_) => guestPush.sync()));
     }
   }
 

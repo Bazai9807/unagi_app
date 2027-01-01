@@ -30,13 +30,20 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        GuestPush.bridge = null
         tiltSink = null
         sensors.unregisterListener(tiltListener)
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        GuestPush.opened(this,intent)
+    }
     override fun onResume() {
         super.onResume()
+        GuestPush.opened(this,intent)
+        Thread { GuestPush.flush(applicationContext) }.start()
         LauncherIcons.visit(this)
     }
 
@@ -83,6 +90,19 @@ class MainActivity : FlutterActivity() {
         MethodChannel(engine.dartExecutor.binaryMessenger, "unagi/launch").setMethodCallHandler { call, result ->
             if (call.method == "session") result.success("android:$taskId")
             else result.notImplemented()
+        }
+        MethodChannel(engine.dartExecutor.binaryMessenger, "unagi/push").also { GuestPush.bridge = it }.setMethodCallHandler { call,result ->
+            when(call.method) {
+                "token" -> GuestPush.token(this,result)
+                "disable" -> {
+                    val key = call.arguments as String
+                    val p = getSharedPreferences("guest_push",MODE_PRIVATE)
+                    GuestPush.configure(this,p.all + mapOf(key to false))
+                    result.success(null)
+                }
+                "configure" -> { GuestPush.configure(this,call.arguments as? Map<*,*>); result.success(null) }
+                else -> result.notImplemented()
+            }
         }
         MethodChannel(engine.dartExecutor.binaryMessenger, "unagi/orders").setMethodCallHandler { call, result ->
             val service = Intent(this, OrderTracker::class.java)

@@ -10,9 +10,16 @@ import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
 class IconMessaging : FirebaseMessagingService() {
-    override fun onNewToken(token: String) = upload(this, token)
+    override fun onNewToken(token: String) {
+        GuestPush.renew()
+        upload(this,token)
+    }
     override fun onMessageReceived(message: RemoteMessage) {
-        if (message.data["type"] != "icon_refresh" || !LauncherIcons.allowed(this)) return
+        if (message.data["type"] != "icon_refresh") {
+            try { GuestPush.receive(this,message.data) } catch (_: Exception) { Log.w("UnagiPush","Delivery deferred") }
+            return
+        }
+        if (!LauncherIcons.allowed(this)) return
         try {
             LauncherIcons.refresh(this)
             Log.i("UnagiIcons","FCM refresh completed")

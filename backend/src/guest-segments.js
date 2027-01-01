@@ -97,7 +97,7 @@ function guestOrderView(row,key){
   };
 }
 
-async function directory(db,t,input,key){
+function matchingGuests(t,input,key){
   const q=options.parse(input),args=[t];
   const bind=v=>{args.push(v);return '$'+args.length;};
   const filters=[];
@@ -122,7 +122,7 @@ async function directory(db,t,input,key){
     filters.push('('+checks.join(q.definition.match==='all'?' AND ':' OR ')+')');
   }
   const sort={last:'last_order',first:'first_order',orders:'orders',total:'total',average:'average'}[q.sort];
-  const result=await one(db,`WITH history AS NOT MATERIALIZED (${historySql}), stats AS (
+  const sql=`WITH history AS NOT MATERIALIZED (${historySql}), stats AS (
     SELECT h,count(*) FILTER(WHERE done)::int AS orders,
       coalesce(sum(total) FILTER(WHERE done),0) AS total,coalesce(avg(total) FILTER(WHERE done),0) AS average,
       max(created_at) FILTER(WHERE done) AS last_order,min(created_at) FILTER(WHERE done) AS first_order,
@@ -144,7 +144,19 @@ async function directory(db,t,input,key){
     FROM directory d LEFT JOIN stats s ON s.h=d.phone_hash
   ), filtered AS (
     SELECT * FROM combined g WHERE ${filters.join(' AND ')||'true'}
-  ), selected AS (
+  )`;
+  return {sql,args,sort,q,bind,anonymous};
+}
+
+// The push worker and preview reuse all rules, including archived orders, without decrypting contacts.
+export function segmentAudience(t,definition,key){
+  const {sql,args}=matchingGuests(t,{definition},key);
+  return {sql:sql+', members AS (SELECT c.id FROM filtered f JOIN customers c ON c.tenant_id=$1 AND c.phone_hash=f.phone_hash)',args};
+}
+
+async function directory(db,t,input,key){
+  const {sql,args,sort,q,bind,anonymous}=matchingGuests(t,input,key);
+  const result=await one(db,sql+`, selected AS (
     SELECT * FROM filtered ORDER BY ${sort} DESC NULLS LAST,phone_hash LIMIT 20 OFFSET ${bind((q.page-1)*20)}
   )
   SELECT (SELECT count(*)::int FROM filtered) AS count,(SELECT count(*)::int FROM combined) AS overall,
