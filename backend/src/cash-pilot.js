@@ -1,4 +1,4 @@
-import {bankModes,startBank,checkBank,pollBank} from './bank-checkout.js';
+import {bankModes,reserveBank,startBank,checkBank,pollBank} from './bank-checkout.js';
 import {z} from 'zod';
 import {one,record} from './db.js';
 import {destination} from './order-details.js';
@@ -9,7 +9,8 @@ import {catalogItems} from './catalog-cart.js';
 import {verifyBasket} from './checkout-check.js';
 import {deliveryEstimate} from './delivery-zones.js';
 import {loyaltyItems} from './delivery-discounts.js';
-import {iikoRead,submitCashDelivery} from './providers.js';
+import {iikoRead} from './providers.js';
+import {enqueueSubmission,sendSubmission,recoverSubmission} from './order-submission.js';
 
 const tenant='unagi',brandId='unagi-1',method='unagi-1-cash';
 const liftProduct='2362c534-dc2a-49e4-a2a5-841caeff426a';
@@ -187,13 +188,15 @@ export async function place(db,config,customer,channel,raw){
   if(existing)return replay(existing);
   const pending=await checkBank(db,config,key,dispatch,false,digest);
   if(pending)return pending;
-  const {total,data,credentials,body,minutes}=await prepare(db,config,customer,channel,x);
+  const {total,data,body,minutes}=await prepare(db,config,customer,channel,x);
   // Commit before network I/O. After an ambiguous response only read by the original UUID.
   const row=await db.transaction(async tx=>{
     await one(tx,'SELECT id FROM customers WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[tenant,customer]);
     if(await one(tx,'SELECT id FROM orders WHERE tenant_id=$1 AND idempotency_key=$2',[tenant,key]))return null;
+    need(!await one(tx,'SELECT idem FROM missing_checkout WHERE idem=$1 AND abandoned',[key]),409,
+      'Срок отправки истёк. Проверьте корзину ещё раз.');
     need(!await one(tx,"SELECT id FROM orders WHERE tenant_id=$1 AND customer_id=$2 AND mode='live' AND status IN ('sending','review')",[tenant,customer]),409,'Предыдущий заказ ещё проверяется. Свяжитесь с рестораном.');
-    const active=await one(tx,"SELECT idem FROM bank_checkout WHERE customer_id=$1 AND status='pending'",[customer]);
+    const active=await one(tx,"SELECT idem FROM bank_checkout WHERE customer_id=$1 AND status IN ('initializing','pending')",[customer]);
     if(active?.idem===key)return {retry:true};
     need(!active,409,'Завершите или отмените предыдущую оплату.');
     const current=await one(tx,"SELECT accepting_orders FROM tenants WHERE id=$1",[tenant]);
@@ -202,28 +205,40 @@ export async function place(db,config,customer,channel,raw){
       now.data.organizationId===data.organizationId&&now.data.terminalGroupId===data.terminalGroupId&&openNow(now.data),
       409,'Точка приостановила приём заказов.');
     schedule(now.data,x.scheduledAt,x.mode==='pickup'?now.data.pickupMinutes||30:minutes);
-    if(x.methodId&&x.methodId!==method)return startBank(tx,config,{customer,key,digest,total,data,body,sbp:x.methodId==='unagi-1-sbp'});
+    if(x.methodId&&x.methodId!==method)return reserveBank(tx,config,{customer,key,digest,total,data,body,sbp:x.methodId==='unagi-1-sbp'});
     const saved=await one(tx,`INSERT INTO orders(id,tenant_id,brand_id,branch_id,customer_id,idempotency_key,request_hash,status,payment_status,mode,data,total)
       VALUES($1,$2,$3,$4,$5,$6,$7,'sending','unpaid','live',$8::jsonb,$9) RETURNING *`,
       [body.order.id,tenant,brandId,x.branchId,customer,key,digest,JSON.stringify(data),total]);
-    await event(tx,tenant,saved.id,'iiko.sending');
+    await enqueueSubmission(tx,config,saved,body);
     return saved;
   });
   if(!row)return replay(await lookup());
   if(row.retry)return checkBank(db,config,key,dispatch,false,digest);
-  if(row.status==='awaiting_payment')return row;
-  return dispatch(db,config,row,body,credentials);
+  if(row.initialize)return startBank(db,config,row);
+  return dispatch(db,config,row);
 }
 
-async function dispatch(db,config,row,body,credentials){
-  try{await submitCashDelivery(body,credentials);}catch(error){
-    if(error.code==='iiko_rejected'){
-      const rejected=await one(db,"UPDATE orders SET status='rejected',updated_at=now(),revision=revision+1 WHERE id=$1 AND status='sending' RETURNING *",[row.id]);
-      if(rejected){await event(db,tenant,row.id,'iiko.rejected');return result(rejected);}
-    }
-    console.warn('Check iiko delivery by ID',row.id);
-  }
-  return reconcile(db,config,row);
+async function dispatch(db,config,row){
+  const rejected=await sendSubmission(db,config,row);
+  return reconcile(db,config,rejected||row);
+}
+
+// A 404 alone cannot release the app's key: the original POST may still be
+// preparing the basket. Use the same customer lock as place() and permanently
+// fence that exact key before offering to start a fresh checkout.
+export async function resolveMissing(db,customer,key){
+  const idem='pilot:'+customer+':'+key;
+  return db.transaction(async tx=>{
+    await one(tx,'SELECT id FROM customers WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[tenant,customer]);
+    const saved=await one(tx,'SELECT * FROM orders WHERE tenant_id=$1 AND idempotency_key=$2',[tenant,idem]);
+    if(saved)return result(saved);
+    if(await one(tx,'SELECT id FROM bank_checkout WHERE idem=$1',[idem]))return {status:'sending'};
+    const marker=await one(tx,`INSERT INTO missing_checkout(idem) VALUES($1)
+      ON CONFLICT(idem) DO UPDATE SET abandoned=missing_checkout.abandoned OR
+        missing_checkout.first_seen<=now()-interval '2 minutes' RETURNING abandoned`,[idem]);
+    if(marker.abandoned)return {status:'rejected',id:key,reason:'not_submitted'};
+    return null;
+  });
 }
 
 export function registerCashPilot(app,db,config){
@@ -246,6 +261,8 @@ export function registerCashPilot(app,db,config){
     if(!row){
       const payment=await checkBank(db,config,'pilot:'+req.customer.customer_id+':'+key,dispatch,req.body.cancel===true);
       if(payment)return payment;
+      const missing=await resolveMissing(db,req.customer.customer_id,key);
+      if(missing)return missing;
     }
     need(row,404,'Заказ пока не найден. Проверьте статус ещё раз.');
     return reconcile(db,config,row);
@@ -257,9 +274,18 @@ export function registerCashPilot(app,db,config){
   },10000);
   bankTimer.unref();
   app.addHook('onClose',async()=>{clearInterval(bankTimer);await checking;});
+  let submitting;
+  const recover=()=>{
+    if(!submitting)submitting=recoverSubmission(db,config)
+      .catch(()=>console.warn('Submission recovery deferred')).finally(()=>{submitting=null;});
+  };
+  const submissionTimer=setInterval(recover,5000);
+  submissionTimer.unref();
+  recover();
+  app.addHook('onClose',async()=>{clearInterval(submissionTimer);await submitting;});
   let running;
   const timer=setInterval(()=>{
-    if(!running)running=one(db,"SELECT * FROM orders WHERE tenant_id=$1 AND mode='live' AND status='sending' AND created_at>now()-interval '30 minutes' ORDER BY updated_at LIMIT 1",[tenant])
+    if(!running)running=one(db,"SELECT * FROM orders WHERE tenant_id=$1 AND mode='live' AND status='sending' AND (created_at>now()-interval '30 minutes' OR updated_at<now()-interval '5 minutes') ORDER BY updated_at LIMIT 1",[tenant])
       .then(row=>row&&reconcile(db,config,row)).catch(()=>console.warn('Cash reconciliation unavailable')).finally(()=>{running=null;});
   },15000);
   timer.unref();

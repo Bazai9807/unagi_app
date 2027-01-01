@@ -80,8 +80,9 @@ export async function iikoOrderReader(credentials){
   const send=await authorizedIiko(credentials);
   return body=>send('/api/1/deliveries/by_delivery_date_and_status',body);
 }
-export function submitCashDelivery(body,credentials){
-  return iikoRequest('/api/1/deliveries/create',body,credentials,AbortSignal.timeout(15000));
+export async function deliverySender(credentials){
+  const send=await authorizedIiko(credentials,AbortSignal.timeout(15000));
+  return body=>send('/api/1/deliveries/create',body);
 }
 export function iikoGuest(body,credentials){
   return iikoRequest('/api/1/loyalty/iiko/customer/create_or_update',body,credentials,AbortSignal.timeout(12000));

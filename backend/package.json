@@ -10,6 +10,7 @@
     "start": "node --env-file-if-exists=.env src/server.js",
     "dev": "node --env-file-if-exists=.env --watch src/server.js",
     "test": "node --test --test-isolation=none test/*.test.js",
+    "test:postgres": "node scripts/check-postgres.js",
     "setup": "node --env-file-if-exists=.env scripts/setup.js"
   },
   "dependencies": {

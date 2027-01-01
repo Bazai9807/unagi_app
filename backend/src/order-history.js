@@ -17,8 +17,12 @@ async function credentials(db,config,row){
 }
 
 async function apply(db,row,order,patch={}){
-  const status=kitchenStatus(order,row.data.fulfillment);
+  let status=kitchenStatus(order,row.data.fulfillment);
   if(!status||terminal.includes(row.status))return row;
+  // The tracking / history workers must not bypass or clear the checkout
+  // amount check while the initial iiko response is being reconciled.
+  if(row.status==='review'&&status!=='cancelled')return row;
+  if(row.status==='sending'&&status!=='cancelled'&&Math.round(order.sum*100)!==row.total)status='review';
   const confirmed=!!row.data.confirmed||!!order.whenConfirmed||!['unconfirmed','cancelled'].includes(status);
   const promisedAt=fulfillmentTime(order.completeBefore)||row.data.promisedAt||null;
   const next={...row.data,cancellationReason:status==='cancelled'?(order.cancelInfo?.cause?.name||null):null,promisedAt,...patch,confirmed,number:order.number??row.data.number};

@@ -916,7 +916,7 @@
       if(!list.length){old?.remove();return;}
       const box=old||document.createElement('div');
       if(!old){
-        box.dataset.delays='';box.setAttribute('role','region');box.setAttribute('aria-label','Задержанные заказы');
+        box.dataset.delays='';box.setAttribute('role','region');box.setAttribute('aria-label','Заказы, требующие внимания');
         box.addEventListener('wheel',e=>{
           if(e.ctrlKey||e.deltaX||!e.deltaY||box.scrollWidth<=box.clientWidth)return;
           const before=box.scrollLeft;
@@ -930,8 +930,8 @@
         const address=o.mode==='delivery'?' · '+esc(o.customer?.address||'Адрес не указан'):'';
         const minutes=Math.max(1,Math.floor((Date.now()-o.due)/60000));
         return `<button type="button" class="delay-card" data-action="order" data-id="${esc(o.id)}">
-          <span><strong>№ ${esc(o.number)} · ${esc(o.branch)}</strong><b>+${minutes} мин</b></span>
-          <span title="${esc(label(o.mode))}${address}">${esc(label(o.mode))}${address}</span>
+          <span><strong>№ ${esc(o.number)} · ${esc(o.branch)}</strong><b>${o.attention?'Проверить':'+'+minutes+' мин'}</b></span>
+          <span title="${esc(label(o.mode))}${address}">${o.attention?esc(o.attention):esc(label(o.mode))+address}</span>
           <span>${esc(o.customer?.name||'Имя не указано')} · ${esc(o.customer?.phone||'Телефон не указан')}</span></button>`;
       }).join('');
       box.scrollLeft=left;

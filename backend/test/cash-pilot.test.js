@@ -175,4 +175,86 @@ test('cash pickup: validate before send, no duplicate after concurrent submit, t
   assert.equal(sent,1);
   assert.equal(bank.Status,'REFUNDED');
   assert.equal((await one(db,'SELECT payment_status FROM orders WHERE id=$1',[bank.OrderId])).payment_status,'refunded');
+
+  // Crash after the paid transaction commits, before an iiko request is made.
+  online.key=id();
+  await pay();
+  bank.Status='CONFIRMED';
+  const key='pilot:test:'+online.key;
+  await assert.rejects(checkBank(db,config,key,async()=>{throw Error('restart');}),/restart/);
+  const job=()=>one(db,'SELECT * FROM iiko_submission WHERE order_id=$1',[bank.OrderId]);
+  assert.equal((await job()).started_at,null);
+  assert.ok(!(await job()).payload.includes('79000000011'));
+  const {recoverSubmission}=await import('../src/order-submission.js?restart');
+  const activeFetch=global.fetch;
+  global.fetch=async()=>{throw Error('login failed before create');};
+  await recoverSubmission(db,config);
+  assert.equal((await job()).started_at,null);
+  global.fetch=activeFetch;
+  await db.query("UPDATE iiko_submission SET retry_at=now() WHERE order_id=$1",[bank.OrderId]);
+  await Promise.all([recoverSubmission(db,config),recoverSubmission(db,config)]);
+  assert.equal(calls.length,3);
+  assert.equal(calls.at(-1).order.id,bank.OrderId);
+  assert.equal((await job()).payload,null);
+  await recoverSubmission(db,config);
+  assert.equal((await pay()).status,'unconfirmed');
+  assert.equal(calls.length,3);
+
+  // A stale worker response cannot overwrite a confirmed payment.
+  online.key=id();
+  await pay();
+  bank.Status='CONFIRMED';
+  const key2='pilot:test:'+online.key;
+  const before=sent;
+  await Promise.all([checkBank(db,config,key2,reject),checkBank(db,config,key2,reject)]);
+  assert.equal(sent,before+1);
+  let refunds=0;
+  global.fetch=async (url,options)=>{
+    if(url.endsWith('/Cancel')){
+      assert.equal(JSON.parse(options.body).ExternalRequestId,bank.OrderId);
+      refunds++;
+      bank.Status='REFUNDED';
+      throw Error('lost response');
+    }
+    return activeFetch(url,options);
+  };
+  await pollBank(db,config,reject);
+  await pollBank(db,config,reject);
+  await pollBank(db,config,reject);
+  assert.equal(refunds,1);
+  assert.equal((await one(db,'SELECT data FROM orders WHERE id=$1',[bank.OrderId])).data.refunded,bank.Amount);
+  assert.equal((await one(db,"SELECT count(*)::int AS n FROM events WHERE order_id=$1 AND type='payment.refunded'",[bank.OrderId])).n,1);
+  global.fetch=activeFetch;
+
+  // No checkout URL was published if Init died before its result was stored.
+  await db.query(`INSERT INTO bank_checkout(id,customer_id,idem,digest,amount,status,created_at)
+    VALUES('unused','test','unused','hash',123,'initializing',now()-interval '3 minutes')`);
+  await pollBank(db,config,reject);
+  assert.equal((await checkBank(db,config,'unused',reject)).status,'cancelled');
+
+  const {resolveMissing}=await import('../src/cash-pilot.js');
+  const lost=id();
+  assert.equal(await resolveMissing(db,'test',lost),null);
+  await db.query("UPDATE missing_checkout SET first_seen=now()-interval '3 minutes' WHERE idem=$1",['pilot:test:'+lost]);
+  assert.equal((await resolveMissing(db,'test',lost)).reason,'not_submitted');
+  await assert.rejects(submit({...x,key:lost}),/Срок отправки/);
+  assert.equal((await resolveMissing(db,'test',x.key)).id,a.id);
+  assert.equal(calls.length,3);
+
+  online.key=id();
+  await pay();
+  bank.Status='CONFIRMED';
+  const transferred=async(db,config,row)=>{
+    await db.query(`UPDATE orders SET status='cancelled',data=data||'{"cancellationReason":"Перенос на другую точку"}'::jsonb WHERE id=$1`,[row.id]);
+  };
+  await pollBank(db,config,transferred);
+  const tick=async()=>{
+    await db.query("UPDATE bank_checkout SET updated_at=now()-interval '11 minutes' WHERE id=$1",[bank.OrderId]);
+    await pollBank(db,config,transferred);
+  };
+  await tick();
+  assert.equal(bank.Status,'CONFIRMED');
+  bank.Status='REFUNDED';
+  await tick();
+  assert.equal((await one(db,'SELECT payment_status FROM orders WHERE id=$1',[bank.OrderId])).payment_status,'refunded');
 });
