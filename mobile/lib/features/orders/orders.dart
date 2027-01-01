@@ -241,6 +241,8 @@ class TrackingBar extends StatelessWidget {
           ? 'Статус уточняется'
           : pickup && o['status'] == 'ready'
           ? 'Готов к выдаче'
+          : o['status'] == 'delivering' && o['etaMinutes'] is int
+          ? 'В пути · примерно ${o['etaMinutes']} мин'
           : o['status'] == 'delivering' && o['stopsAhead'] is int
           ? (o['stopsAhead'] == 0
                 ? 'В пути · вы следующие'
@@ -380,6 +382,25 @@ class TrackingBar extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (!stale &&
+                            o['position'] is Map &&
+                            o['status'] == 'delivering' &&
+                            DateTime.now().millisecondsSinceEpoch -
+                                    (o['position']['at'] as int) <
+                                90000)
+                          IconButton(
+                            tooltip:
+                                'Курьер на карте · ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(o['position']['at'])).format(context)}',
+                            icon: const Icon(Icons.map_outlined, color: white),
+                            onPressed: () => external(
+                              context,
+                              Uri.https('yandex.ru', '/maps/', {
+                                'pt':
+                                    '${o['position']['lon']},${o['position']['lat']}',
+                                'z': '16',
+                              }),
+                            ),
+                          ),
                         if (canCall)
                           Padding(
                             padding: const EdgeInsets.only(left: 6),

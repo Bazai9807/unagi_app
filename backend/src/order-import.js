@@ -25,6 +25,7 @@ export function importedOrder(info,branch,brand,key,start){
   return {id:info.id,created:new Date(created).toISOString(),status:kitchenStatus(o,mode),total,
     paymentStatus:minor(o.processedPaymentsSum)>=total&&total>0?'paid':'unpaid',
     data:{source:'iiko-import',...cancelledItems(o),phoneHash,organizationId:info.organizationId,terminalGroupId:o.terminalGroupId,
+      cashTotalMinor:total,cashOnly:o.payments?.length===1&&o.payments[0].paymentType?.kind==='Cash'&&minor(o.payments[0].sum)===total&&o.processedPaymentsSum===0,
       assignedCourierId:o.courierInfo?.courier?.id?.toLowerCase()||null,courierContact:courierContact(o,mode,key),
       cancellationReason:o.status==='Cancelled'?(o.cancelInfo?.cause?.name||null):null,
       brandName:brand.data.name,branchName:branch.data.name,number:o.number,fulfillment:mode,methodName:methods.join(', ')||'Не указан',
@@ -39,7 +40,7 @@ export function importedOrder(info,branch,brand,key,start){
         sent:fulfillmentTime(o.whenSended),actual:fulfillmentTime(o.whenDelivered),closed:fulfillmentTime(o.whenClosed),
         discount:Array.isArray(o.discounts)?o.discounts.reduce((sum,x)=>sum+(minor(x.sum)||0),0):undefined
       },key),
-      guestDetails:seal({name:[o.customer?.name,o.customer?.surname].filter(Boolean).join(' '),phone:typeof o.phone==='string'?o.phone:'',address:mode==='pickup'?branch.data.address:destination(o.deliveryPoint?.address)},key)}};
+      guestDetails:seal({coordinates:o.deliveryPoint?.coordinates,name:[o.customer?.name,o.customer?.surname].filter(Boolean).join(' '),phone:typeof o.phone==='string'?o.phone:'',address:mode==='pickup'?branch.data.address:destination(o.deliveryPoint?.address)},key)}};
 }
 const DAY=86400000;
 const midnight=value=>Date.parse(value+'T00:00:00+03:00');

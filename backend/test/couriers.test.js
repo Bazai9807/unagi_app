@@ -25,7 +25,7 @@ test('courier activation, assignment isolation, shifts and revocation',async t=>
   const bearer=(await activate()).json().token;
   assert.equal((await activate()).statusCode,401);
   const shift=action=>app.inject({method:'POST',url:'/api/courier/shift',headers:{authorization:'Bearer '+bearer},payload:{action}});
-  const data={fulfillment:'delivery',number:25,checkedAt:Date.now(),guestDetails:seal({address:'Street'},key)};
+  const data={fulfillment:'delivery',number:25,checkedAt:Date.now(),guestDetails:seal({address:'Street',coordinates:{latitude:55.77,longitude:37.62}},key)};
   Object.assign(data,refreshDetails(data,{courierInfo:{courier:{id:iiko}}},key));
   for(const [tenant,branch,courier,status] of [['a','p',iiko,'ready'],['a','p',id(),'ready'],['a','q',iiko,'ready'],['b','p',iiko,'ready'],['a','p',iiko,'closed']]){
     await db.query(`INSERT INTO orders(id,tenant_id,branch_id,brand_id,idempotency_key,request_hash,status,payment_status,mode,total,data)
@@ -35,6 +35,11 @@ test('courier activation, assignment isolation, shifts and revocation',async t=>
   const jobs=(await shift('start')).json().jobs;
   assert.equal(jobs.length,1);assert.equal(jobs[0].address,'Street');
   assert.equal((await shift('close')).statusCode,409);
+  await db.query(`INSERT INTO orders(id,tenant_id,branch_id,brand_id,idempotency_key,request_hash,status,payment_status,mode,total,data)
+    VALUES($1,'a','p','x',$1,'x','ready','unpaid','live',100,$2)`,[id(),JSON.stringify({...data,assignedCourierId:null})]);
+  const suggestions=await admin('owner','a',null,'/dispatch');
+  assert.equal(suggestions.json()[0].suggested,'A');
+  assert.ok(!suggestions.body.includes('Street'));
   const list=await admin('platform','a');
   assert.equal(list.json()[0].jobs,1);
   assert.ok(!list.body.includes(account.code)&&!list.body.includes(hash(bearer)));
@@ -48,11 +53,41 @@ test('courier activation, assignment isolation, shifts and revocation',async t=>
   assert.equal((await reorder([second,second])).statusCode,409);
   assert.equal((await reorder([second,jobs[0].id])).statusCode,200);
   const track=()=>app.inject({url:'/api/public/a/orders/active',headers:{authorization:'Bearer guest'}});
+  const perform=payload=>app.inject({method:'POST',url:'/api/courier/shift',headers:{authorization:'Bearer '+bearer},payload});
+  const position={lat:55.75,lon:37.62,at:Date.now()};
+  assert.equal((await perform({action:'read',position})).statusCode,200);
   const visible=await track();
+  assert.equal(visible.json().orders[0].position,undefined);
   assert.equal(visible.json().orders[0].stopsAhead,1);
   assert.ok(!visible.body.includes(second));
   await db.query("UPDATE orders SET status='delivered' WHERE id=$1",[second]);
   assert.equal((await track()).json().orders[0].stopsAhead,0);
+  assert.equal((await track()).json().orders[0].position,undefined);
+  await perform({action:'read',position});
+  assert.deepEqual((await track()).json().orders[0].position,position);
+  assert.equal((await track()).json().orders[0].etaMinutes,10);
+  assert.deepEqual((await admin('owner','a')).json()[0].position,position);
+  await perform({action:'read',position:null});
+  assert.equal((await track()).json().orders[0].position,undefined);
+  const order=jobs[0].id;
+  const report={action:'incident',order,operation:id(),note:'Нет ответа'};
+  assert.equal((await perform(report)).statusCode,200);
+  assert.equal((await perform(report)).json().pending.length,1);
+  const resolve=(operation,decision)=>admin('owner','a',{action:'resolve',operation,decision},'/'+account.id);
+  assert.equal((await resolve(report.operation,'return')).statusCode,409);
+  assert.equal((await resolve(report.operation,'continue')).statusCode,200);
+  const cash={action:'cash',order,operation:id(),amount:100};
+  assert.equal((await perform(cash)).statusCode,409);
+  await db.query("UPDATE orders SET payment_status='unpaid',data=data||$2::jsonb WHERE id=$1",[order,JSON.stringify({cashOnly:true})]);
+  assert.equal((await perform(cash)).json().balance,100);
+  assert.equal((await perform(cash)).json().balance,100);
+  assert.equal((await perform({...cash,operation:id()})).statusCode,409);
+  const deposit={action:'deposit',operation:id(),amount:70};
+  assert.equal((await perform({...deposit,amount:101})).statusCode,409);
+  assert.equal((await perform(deposit)).json().balance,100);
+  assert.equal((await resolve(deposit.operation,'confirm')).statusCode,200);
+  assert.equal((await resolve(deposit.operation,'confirm')).statusCode,409);
+  assert.equal((await shift('read')).json().balance,30);
   await db.exec("UPDATE orders SET data=data-'checkedAt'");
   assert.equal((await shift('read')).json().jobs[0].address,'');
   await db.exec("UPDATE orders SET status='delivered'");

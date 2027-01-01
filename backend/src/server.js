@@ -21,6 +21,7 @@ import { registerInvitations } from './invitations.js';
 import { registerMenuPublication } from './menu-publication.js';
 import { imageDirectory } from './menu-images.js';
 import { mkdir } from 'node:fs/promises';
+import {reconcile} from './courier-sbp.js';
 import {registerCouriers} from './couriers.js';
 import { registerAdmin } from './admin.js';
 import { registerOrders } from './orders.js';
@@ -77,11 +78,17 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1]
     pushing=true;
     try{await dispatch(db,config);}catch{console.error('Push worker failed');}finally{pushing=false;}
   },3000);
+  let checkingSbp=false;
+  const sbpTimer=setInterval(async()=>{
+    if(checkingSbp)return;
+    checkingSbp=true;
+    try{await reconcile(db,config);}catch{console.error('Courier reconciliation deferred');}finally{checkingSbp=false;}
+  },15000);
   const stopBots=startBotWorker(db,config);
   const stopZones=startZoneSync(db,config);
   let busy=false;
   const worker=setInterval(async()=>{if(busy)return;busy=true;try{await db.query("DELETE FROM push_jobs WHERE created_at<now()-interval '90 days' AND due<now()-interval '30 days'");await queueReminders(db);await deliverOne(db,config);await db.query('DELETE FROM rate_buckets WHERE expires_at<now()');await db.query('DELETE FROM sessions WHERE expires_at<now()');await db.query('DELETE FROM customer_sessions WHERE expires_at<now()');await db.query('DELETE FROM messenger_challenges WHERE expires_at<now()');await db.query('DELETE FROM call_challenges WHERE expires_at<now()');}catch{console.error('Background worker failed; inspect configuration');}finally{busy=false;}},60000);
-  const shutdown=async()=>{clearInterval(worker);clearInterval(pushTimer);stopBots();await app.close();await stopZones();while(busy||pushing)await new Promise(r=>setTimeout(r,25));await db.close();};
+  const shutdown=async()=>{clearInterval(sbpTimer);clearInterval(worker);clearInterval(pushTimer);stopBots();await app.close();await stopZones();while(busy||pushing||checkingSbp)await new Promise(r=>setTimeout(r,25));await db.close();};
   process.once('SIGINT',()=>shutdown().then(()=>process.exit(0)));process.once('SIGTERM',()=>shutdown().then(()=>process.exit(0)));
 }
 

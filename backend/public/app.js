@@ -141,14 +141,22 @@
         case 'appearance':return await appearance(target);
         case 'reports':return UnagiAdmin.reports(target,{...ctx,rub:orderMoney,...await reportPair()});
         case 'couriers':{
-          const accounts=await api(endpoint('couriers'));
+          const [accounts,waiting]=await Promise.all([api(endpoint('couriers')),api(endpoint('couriers/dispatch'))]);
           if(!target.isConnected)return;
           const branchName=id=>overview.branches.find(x=>x.id===id)?.data.name||'Недоступна';
           target.innerHTML=heading('Курьеры','Назначайте доставки в iiko Front. Здесь показаны последние импортированные данные.',button('Обновить','courier-refresh')+button('Добавить курьера','courier-new','',true))+
-            panel('На смене · '+accounts.filter(c=>c.started_at).length,accounts.length?table(['Курьер','Точка','Доступ','Смена','Заказы','Доставлено из заказов за 7 дней','Последняя связь','Действия'],accounts.map(c=>{
+            (waiting.length?panel('Готовы без курьера · '+waiting.length,table(['Заказ','Точка','Срок','Кому предложить в iiko Front'],waiting.map(o=>[esc(o.number),esc(branchName(o.branch)),o.due?esc(new Date(o.due).toLocaleString('ru-RU')):'—',o.fresh?esc(o.suggested||'Нет свободного курьера'):'Требуется сверка']))):'')+
+            accounts.flatMap(c=>(c.bank||[]).map(p=>notice('СБП · № '+p.number+' · '+(p.amount/100).toFixed(2)+' ₽',
+              (p.state==='confirmed'?'Банк подтвердил, проверьте оплату в iiko Front. ':'Проверьте результат в банке. Не принимайте повторную оплату. ')+p.reference,true))).join('')+
+            accounts.flatMap(c=>(c.pending||[]).map(p=>{
+              const choices=p.kind==='deposit'?[['confirm','Подтвердить сдачу'],['reject','Отклонить']]:[['continue','Продолжить'],['transfer','Передача в iiko'],['return','Возврат на точку']];
+              return panel(c.name+(p.kind==='deposit'?' · сдача '+(p.amount/100).toFixed(2)+' ₽':' · заказ № '+p.number),
+                (p.note?notice('Проблема',p.note,true):'')+choices.map(([value,title])=>button(title,'courier-resolve','data-id="'+esc(c.id)+'" data-operation="'+esc(p.id)+'" data-decision="'+value+'"')).join(''));
+            })).join('')+
+            panel('На смене · '+accounts.filter(c=>c.started_at).length,accounts.length?table(['Курьер','Точка','Доступ','Смена','Заказы','Доставлено из заказов за 7 дней','На руках','Карта','Последняя связь','Действия'],accounts.map(c=>{
               const attr='data-id="'+esc(c.id)+'"';
               return [esc(c.name)+'<br><small>'+esc(c.iiko_id)+'</small>',esc(branchName(c.branch_id)),!c.active?'Отключён':c.linked?'Подключён':'Нет сеанса',
-                c.started_at?esc(new Date(c.started_at).toLocaleString('ru-RU')):'Вне смены',esc(c.jobs),esc(c.completed),c.last_seen?esc(new Date(c.last_seen).toLocaleString('ru-RU')):'—',
+                c.started_at?esc(new Date(c.started_at).toLocaleString('ru-RU')):'Вне смены',esc(c.jobs),esc(c.completed),((c.balance||0)/100).toFixed(2)+' ₽',c.position?'<a target="_blank" rel="noreferrer" href="https://yandex.ru/maps/?pt='+encodeURIComponent(c.position.lon+','+c.position.lat)+'&amp;z=16">'+esc(new Date(c.position.at).toLocaleTimeString('ru-RU'))+'</a>':'Нет координат',c.last_seen?esc(new Date(c.last_seen).toLocaleString('ru-RU')):'—',
                 button('Новый код','courier-issue',attr)+(c.active?button('Отключить','courier-disable',attr):'')+(c.started_at&&!c.jobs?button('Закрыть смену','courier-close',attr):'')];
             })):notice('Курьеров пока нет','Добавьте сотрудника и передайте ему одноразовый код.'));
           return;
@@ -755,6 +763,13 @@
     }
     else if(a==='new-invitation')dialog('Пригласить владельца',field('email','Почта владельца','','email','required')+field('days','Срок действия, дней',7,'number','required min="1" max="30"'),'Создать ссылку',async f=>{const b=formData(f);const r=await api('/platform/invitations',{method:'POST',body:{email:b.email,days:Number(b.days)}});await loadPage();dialog('Приглашение создано',notice('Сохраните ссылку','Она даёт право создать кабинет владельца и больше не будет показана.')+field('url','Ссылка для клиента',r.url,'text','readonly'));});
     else if(a==='revoke-invitation'){if(!await UnagiAdmin.confirmAction('Отозвать приглашение?','Ссылка перестанет действовать.','Отозвать',true))return;await api('/platform/invitations/'+b.dataset.id+'/revoke',{method:'POST'});await loadPage();}
+    else if(a==='courier-resolve'){
+      const path=endpoint('couriers/'+encodeURIComponent(b.dataset.id));
+      if(await UnagiAdmin.confirmAction(b.textContent+'?',b.dataset.decision==='confirm'?'Подтвердите только после получения наличных.':'Проверьте фактический результат. Статус iiko не изменится.','Подтвердить')){
+        await api(path,{method:'POST',body:{action:'resolve',operation:b.dataset.operation,decision:b.dataset.decision}});
+        await loadPage();
+      }
+    }
     else if(a==='courier-refresh')await loadPage();
     else if(a==='courier-new'||['courier-disable','courier-issue','courier-close'].includes(a)){
       const businessId=tenant;

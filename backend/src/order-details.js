@@ -38,6 +38,8 @@ export function refreshDetails(data,order,key){
   if(address)next.address=address;
   if(Number.isInteger(cutlery))next.cutlery=cutlery;
   const patch={};
+  if(order.deliveryPoint?.coordinates)next.coordinates=order.deliveryPoint.coordinates;
+  if(data.cashOnly&&!(Math.round(order.sum*100)===data.cashTotalMinor&&order.payments?.length===1&&order.payments[0].paymentType?.kind==='Cash'&&order.payments[0].sum===order.sum&&order.processedPaymentsSum===0))patch.cashOnly=false;
   const assigned=order.courierInfo?.courier?.id?.toLowerCase()||null;
   if(assigned!==(data.assignedCourierId??null))patch.assignedCourierId=assigned;
   const contact=courierContact(order,data.fulfillment,key,data.courierContact);

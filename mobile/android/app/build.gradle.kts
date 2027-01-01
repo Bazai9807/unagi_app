@@ -7,6 +7,7 @@ plugins {
 
 val courier = providers.gradleProperty("target").orNull?.endsWith("main_courier.dart") == true
 android {
+    // The customer app does not request courier location permissions.
     buildFeatures { resValues = true }
     namespace = "ru.unagi.unagi_pilot"
     compileSdk = 37
@@ -20,6 +21,8 @@ android {
 
     defaultConfig {
         applicationId = "ru.unagi.mobile.preview"
+        manifestPlaceholders["courierLocation"] = if (courier) "android.permission.ACCESS_FINE_LOCATION" else "android.permission.INTERNET"
+        manifestPlaceholders["courierApproximate"] = if (courier) "android.permission.ACCESS_COARSE_LOCATION" else "android.permission.INTERNET"
         manifestPlaceholders["appLabel"] = "Unagi Rolls"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.

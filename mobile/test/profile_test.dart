@@ -34,6 +34,21 @@ void main() {
     );
     expect(t.takeException(), isNull);
     expect(find.text('Курьер в пути'), findsOneWidget);
+    tracker.value = [
+      {
+        ...order,
+        'position': {
+          'lat': 55.75,
+          'lon': 37.6,
+          'at': DateTime.now().millisecondsSinceEpoch,
+        },
+        'etaMinutes': 8,
+      },
+    ];
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(find.byIcon(Icons.map_outlined), findsOneWidget);
+    expect(find.text('В пути · примерно 8 мин'), findsOneWidget);
     expect(find.byTooltip('Позвонить курьеру'), findsOneWidget);
     expect(find.byType(SwipeBasket), findsNothing);
     tracker.value = [
