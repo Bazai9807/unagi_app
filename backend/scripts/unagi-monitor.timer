@@ -1,0 +1,11 @@
+[Unit]
+Description=Check UNAGI once every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=15s
+Unit=unagi-monitor.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,20 @@
+[Unit]
+Description=UNAGI service and order queue health
+After=postgresql.service unagi.service
+
+[Service]
+Type=oneshot
+User=unagi
+Group=unagi
+WorkingDirectory=/home/unagi_app/backend
+ExecStart=/opt/unagi-node/bin/node scripts/monitor.js
+TimeoutStartSec=20s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost

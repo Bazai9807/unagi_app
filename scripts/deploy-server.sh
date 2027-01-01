@@ -25,8 +25,10 @@ with tarfile.open('server.tar.gz') as tar:
             raise SystemExit('Unexpected archive entry')
 PY
 test "$(gzip -dc server.tar.gz | git get-tar-commit-id || true)" = "$revision"
-tar --no-same-owner -xzf server.tar.gz
+umask 022
+tar --no-same-owner --no-same-permissions -xzf server.tar.gz
 test -s backend/public/ui/orders.js
+systemd-analyze verify --recursive-errors=no backend/scripts/unagi-monitor.service backend/scripts/unagi-monitor.timer
 parts=(backend/sql backend/src backend/fixtures backend/scripts backend/test backend/public shared/www backend/package.json backend/package-lock.json)
 find "${parts[@]}" -type f -print0 | sort -z | xargs -0 sha256sum > files.manifest
 chmod 755 .

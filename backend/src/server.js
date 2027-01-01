@@ -1,3 +1,4 @@
+import {slowRequest} from './monitoring.js';
 import {registerOrderImport} from './order-import.js';
 import {registerMessengerAuth,startBotWorker} from './messenger-auth.js';
 import {registerZones,startZoneSync} from './delivery-zones.js';
@@ -28,7 +29,7 @@ import { ZodError } from 'zod';
 import { registerAccountDeletion } from './account-deletion.js';
 
 export async function createApp(config,db){
-  const app=Fastify({logger:false,bodyLimit:256*1024,trustProxy:config.trustProxy||false});
+  const app=Fastify({logger:false,requestIdHeader:false,bodyLimit:256*1024,trustProxy:config.trustProxy||false});
   await app.register(cookie);
   await app.register(rateLimit,{max:180,timeWindow:'1 minute',allowList:req=>
     ['GET','HEAD'].includes(req.method)&&/^\/media\/(menu\/[a-f0-9]{64}\.webp|videos\/[a-f0-9]{32}\.mp4)$/.test(req.url)});
@@ -37,6 +38,10 @@ export async function createApp(config,db){
     reply.header('content-security-policy',"default-src 'self'; script-src 'self'; style-src 'self'"+(req.url.split('?')[0]==='/business'?" 'sha256-ZzewhgBFITQeUHvM5w6+OEK1cxiNvPd1ERZK8Kga1C8='":"")+"; img-src 'self' https: data:; connect-src 'self'"+(req.url.split('?')[0]==='/business'?" https://api.telegram.org":"")+"; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     if(req.url.startsWith('/api/'))reply.header('cache-control','no-store');
     if(config.production)reply.header('strict-transport-security','max-age=31536000');
+  });
+  if(config.production)app.addHook('onResponse',async(req,reply)=>{
+    const event=slowRequest(req,reply);
+    if(event)process.stderr.write(JSON.stringify({time:new Date().toISOString(),...event})+'\n');
   });
   app.setErrorHandler((error,req,reply)=>{
     if(error instanceof ZodError)return reply.code(400).send({error:'validation',message:'Проверьте заполнение полей',fields:error.issues.map(i=>({path:i.path.join('.'),message:i.message}))});
