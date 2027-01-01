@@ -40,11 +40,21 @@ async function matchingPhones(db,where,args,input,key){
   }
 }
 
+export function paymentReview(row) {
+  if(row.mode!=='live'||row.payment_status!=='paid'||row.bank_status!=='submitted')return null;
+  switch(businessStatus(row)){
+    case 'cancelled':return {kind:'manual',title:'Проверить возврат оплаты'};
+    case 'transferred':return {kind:'transfer',title:'Сверить оплату при переносе'};
+    case 'rejected':return {kind:'automatic',title:'Проверить автоматический возврат'};
+    default:return null;
+  }
+}
+
 export function adminOrderView(row,key){
-  const {profile_encrypted,phone_encrypted,...order}=row;
+  const {profile_encrypted,phone_encrypted,bank_status,...order}=row;
   const guest=order.data.guestDetails?unseal(order.data.guestDetails,key):{};
   const profile=profile_encrypted?unseal(profile_encrypted,key):{};
-  return {...order,status:businessStatus(order),customer:{name:guest.name||[profile.firstName,profile.lastName].filter(Boolean).join(' '),phone:orderPhone(guest,phone_encrypted,key),address:guest.address||''}};
+  return {...order,...(bank_status?{paymentReview:paymentReview(row)}:{}),status:businessStatus(order),customer:{name:guest.name||[profile.firstName,profile.lastName].filter(Boolean).join(' '),phone:orderPhone(guest,phone_encrypted,key),address:guest.address||''}};
 }
 export async function adminOrders(db,tenant,input,key){
   const q=query.parse(input),selected=q.statuses.split(',').filter(Boolean);

@@ -20,7 +20,7 @@
 
 `mobile/lib/` содержит общий код Flutter. Нативные проекты расположены в `mobile/android/` и `mobile/ios/`. Сайт и старая оболочка `app/` используют `shared/www/`. Сервер и кабинет расположены в `backend/`. Для iOS нужны macOS и Xcode.
 
-Node.js 24+, JDK 17+, Android SDK 36. Общие тесты: `npm test`; backend: `cd backend`, `npm ci`, `npm run setup`, `npm test`, `npm start`. Setup запускается только локально. Android: `scripts/build.ps1`, установка `scripts/build.ps1 -Install`, проверка `gradlew.bat lintDebug`.
+Перед первым запуском и после изменений админки из корня выполните `npm ci --prefix admin` и `npm run build --prefix admin`. Для браузерных тестов выполните `node admin/node_modules/playwright-core/cli.js install chromium --only-shell` и `npm test --prefix admin`. Node.js 24+, JDK 17+, Android SDK 36. Общие тесты: `npm test`; backend: `cd backend`, `npm ci`, `npm run setup`, `npm test`, `npm start`. Setup запускается только локально. Android: `scripts/build.ps1`, установка `scripts/build.ps1 -Install`, проверка `gradlew.bat lintDebug`.
 
 Пакет Android 203 `ru.unagi.mobile.preview`, подпись и имя артефакта `artifacts/unagi-demo.apk` сохранены для совместимости. Для Flutter используйте [инструкции мобильного клиента](mobile/README.md). Публикация сервиса и проверка PostgreSQL описаны в [SERVER](docs/SERVER.md).
 

@@ -256,6 +256,12 @@ test('cash pickup: validate before send, no duplicate after concurrent submit, t
   };
   await tick();
   assert.equal(bank.Status,'CONFIRMED');
+  await db.query("UPDATE orders SET data=data-'cancellationReason' WHERE id=$1",[bank.OrderId]);
+  await tick();
+  assert.equal(bank.Status,'CONFIRMED','a normal restaurant cancellation is also manual');
+  bank.Status='PARTIAL_REFUNDED';
+  await tick();
+  assert.equal((await one(db,'SELECT payment_status FROM orders WHERE id=$1',[bank.OrderId])).payment_status,'paid');
   bank.Status='REFUNDED';
   await tick();
   assert.equal((await one(db,'SELECT payment_status FROM orders WHERE id=$1',[bank.OrderId])).payment_status,'refunded');

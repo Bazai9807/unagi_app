@@ -59,7 +59,7 @@ try{
   await db.query("UPDATE orders SET status='ready' WHERE id='test'");
   assert.equal((await db.query("SELECT count(*)::int AS n FROM push_jobs WHERE kind='orders' AND target='guest' AND body='ready'")).rows[0].n,1);
   app=await createApp(config,db);
-  for(const [url,status] of [['/health',200],['/business',200],['/shop/',200],['/api/admin/probe/push',401]]){
+  for(const [url,status] of [['/health',200],['/business',200],['/assets/ui/orders.js',200],['/shop/',200],['/shop/checkout.js',200],['/api/admin/probe/push',401]]){
     assert.equal((await app.inject({url})).statusCode,status,url);
   }
   console.log('PostgreSQL OK. Migrations:',files.length,'Concurrent workers: 8. Submissions:',created);

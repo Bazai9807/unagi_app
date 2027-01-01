@@ -1931,20 +1931,13 @@
   let cashPending=read('cash.pending',null);
 
   function cashPayload(){
-
-    const delivery=fulfillment==='delivery';
-
-    return {branchId:delivery?cartQuote?.delivery?.branchId:selectedBranch()?.id,mode:fulfillment,
-
-      revision:UnagiMenu.revision,items:Object.entries(cart).map(([id,q])=>selections[id]?[id,q,selections[id]]:[id,q]),
-
-      totalMinor:delivery?cartQuote?.totalMinor:Math.round(summary().subtotal*100),cutlery,comment:draft.comment,
-
-      ...(delivery?{addressId,flat:draft.flat}:{})};
-
+    return UnagiCheckout.payload({
+      mode:fulfillment, quote:cartQuote, pickupId:fulfillment==='delivery'?null:selectedBranch()?.id,
+      revision:UnagiMenu.revision, cart, selections, subtotal:fulfillment==='delivery'?0:summary().subtotal,
+      cutlery, draft, addressId,
+    });
   }
-
-  function isCash(){return draft.time==='Как можно скорее'&&draft.payment==='Наличными при получении';}
+  function isCash(){return UnagiCheckout.isCash(draft);}
 
   function cashLabel(){
 
@@ -1959,33 +1952,12 @@
   }
 
   function cashOutcome(r){
-
     trackOrders();
-
-    if(!r?.status||r.status==='sending'||r.status==='review'){
-
-      cashMessage=r?.status==='review'?'Сумма требует сверки. Позвоните в ресторан.':'Проверяем ответ iiko. Повторно оформлять заказ не нужно.';
-
-      return;
-
-    }
-
-    const labels={unconfirmed:'Заказ в iiko. Ожидайте звонка для подтверждения.',accepted:'Заказ подтверждён рестораном.',
-
-      preparing:'Готовится',ready:'Готов',delivering:'Передан курьеру',delivered:'Доставлен',closed:'Закрыт',cancelled:'Отменён',rejected:'iiko не создала заказ. Корзина сохранена.'};
-
-    if(!Object.prototype.hasOwnProperty.call(labels,r.status))return;
-
-    if(!['rejected','cancelled'].includes(r.status)&&cashPending.cart===JSON.stringify([cart,selections])){
-
-      cart={};persistCart();
-
-    }
-
-    receipt={text:labels[r.status],number:r.number||r.id.slice(0,8)};
-
+    const result=UnagiCheckout.outcome(r,cashPending,cart,selections);
+    if(!result.receipt){cashMessage=result.message;return;}
+    if(result.clearCart){cart={};persistCart();}
+    receipt=result.receipt;
     cashPending=null;save('cash.pending',null);verifiedCash=null;cashMessage='';
-
   }
 
   async function cashCheckout(){
@@ -3545,6 +3517,3 @@
   render(); loadBranches();trackOrders(); if(storageFailed)toast('Хранилище недоступно: данные могут не сохраниться');
 
 })();
-
-
-

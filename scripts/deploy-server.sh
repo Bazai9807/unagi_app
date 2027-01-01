@@ -26,6 +26,7 @@ with tarfile.open('server.tar.gz') as tar:
 PY
 test "$(gzip -dc server.tar.gz | git get-tar-commit-id || true)" = "$revision"
 tar --no-same-owner -xzf server.tar.gz
+test -s backend/public/ui/orders.js
 parts=(backend/sql backend/src backend/fixtures backend/scripts backend/test backend/public shared/www backend/package.json backend/package-lock.json)
 find "${parts[@]}" -type f -print0 | sort -z | xargs -0 sha256sum > files.manifest
 chmod 755 .
@@ -105,7 +106,9 @@ sleep 2
 curl -fsS --retry 8 --retry-all-errors --retry-delay 1 https://newapp.unagirolls.com/health | grep -q '"status":"ok"'
 systemctl is-active --quiet unagi
 curl -fsS https://newapp.unagirolls.com/assets/app.js | cmp - backend/public/app.js
+curl -fsS https://newapp.unagirolls.com/assets/ui/orders.js | cmp - backend/public/ui/orders.js
 curl -fsS https://newsite.unagirolls.com/shop/app.js | cmp - shared/www/app.js
+curl -fsS https://newsite.unagirolls.com/shop/checkout.js | cmp - shared/www/checkout.js
 trap - ERR
 install -m 644 "$stage/files.manifest" .release.sha256
 echo "$revision" > .release.commit

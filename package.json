@@ -2,9 +2,9 @@
   "name": "unagi-app",
   "version": "0.1.0",
   "private": true,
-  "description": "Shared Unagi client with Android shell and planned iOS shell",
+  "description": "UNAGI storefront and domain tests",
   "scripts": {
-    "test": "node --test --test-isolation=none tests/domain.test.cjs",
+    "test": "node --test --test-isolation=none tests/*.test.cjs",
     "preview": "node scripts/preview.cjs"
   }
 }

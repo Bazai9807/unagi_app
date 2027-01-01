@@ -64,6 +64,7 @@
   function panel(title,body,action=''){return `<section class="panel"><div class="panel-head"><h2>${esc(title)}</h2>${action}</div>${body}</section>`;}
   function heading(title,description,actions=''){return `<div class="page-head"><div><div class="eyebrow">${user.role==='platform'?'Разработчик / управление платформой':'Владелец / мой бизнес'}</div><h1>${esc(title)}</h1><p class="sub">${esc(description)}</p></div><div class="actions">${actions}</div></div>`;}
   function shell(){
+    UnagiOrders.dispose();
     $('#app').innerHTML=`<div class="shell"><aside class="sidebar"><div class="wordmark"><img src="/assets/unagi-logo.png" alt="UNAGI"></div><div class="side-label">${portalTitle()}</div><nav>${nav.filter(n=>allowed(n[0])).map(navItem).join('')}</nav><div class="side-bottom">${user.role==='platform'?`<select id="tenant-select" class="tenant-select" aria-label="Выбрать бизнес">${tenants.map(t=>`<option value="${esc(t.id)}" ${tenant===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select>`: ''}<strong>${esc(user.name)}</strong>${esc(label(user.role))}<br><button class="logout" data-action="logout">Выйти из кабинета ↗</button></div></aside><div class="main"><div id="import-warning" role="alert"></div><main class="content" id="content"><div class="loading">Загружаем данные…</div></main></div></div>`;
   }
   function drillAttrs(kind,value='',title=''){return `data-action="report-drill" data-kind="${esc(kind)}" data-value="${esc(value)}" data-title="${esc(title)}"`;}
@@ -82,26 +83,20 @@
     if(page==='overview'){
       const canReport=allowed('reports');const report=canReport?await api(endpoint('reports?'+reportQuery())):null;
       const orders=await api(endpoint('orders?mode='+mode));
+      if(!target.isConnected)return;
       target.innerHTML=heading(user.role==='platform'?'Платформа и клиенты':'Мой бизнес',user.role==='platform'?'Управление подключениями и обслуживание выбранного клиента.':'Заказы, продажи и работа ваших заведений.',button('Предзаказы','orders-view','data-view="preorders"')+button('↻ Обновить','refresh'))+
         notice('Приём заказов',overview.capabilities.orders==='live'?'Реальные заказы первой точки. Оплата наличными при получении.':'Приём реальных заказов отключён.')+
         (report?stats(report.summary):'')+`<div class="columns">${panel('Заказы по дням','<div class="panel-body">'+(report?chart(report.byDay):empty('Отчёт недоступен','Для вашей роли открыт только список заказов'))+'</div>',pill('Реальные заказы'))}${panel('Подключения',`<div class="panel-body">${[['iiko','Меню и заказы',overview.integrations.some(i=>i.provider==='iiko')?'Ключ сохранён':'Не настроено'],['₽','Т-Банк',overview.integrations.some(i=>i.provider==='tbank')?'Данные сохранены, требуется проверка':'Нет данных о подключении'],['🎁','iikoCard','Готовность бонусов требует проверки'],['↗','Вход по звонку',overview.capabilities.call==='not_configured'?'Не настроен':'Настроен, не проверен']].map(([logo,title,status])=>`<div class="integration"><div class="integration-logo">${logo}</div><div class="integration-text"><h3>${title}</h3><p>${status}</p></div>${pill('○','warn')}</div>`).join('')}</div>`)}</div>`+
-        panel('Последние заказы',orders.length?orderTable(orders.slice(0,5)):empty('Первый заказ впереди','Здесь появятся заказы покупателей'),button('Все заказы →','nav','data-page="orders"'));
+        panel('Последние заказы',orders.length?'<div id="recent-orders"></div>':empty('Первый заказ впереди','Здесь появятся заказы покупателей'),button('Все заказы →','nav','data-page="orders"'));
+      if(orders.length)UnagiOrders.recent($('#recent-orders'),orders.slice(0,5),{rub,label,orderDate});
     }else if(page==='tenants'){
       tenants=await api('/platform/tenants');target.innerHTML=heading('Бизнесы','Раздельные приложения, бренды и данные заказчиков.',button('+ Добавить бизнес','new-tenant','',true))+panel('Клиенты платформы',table(['Бизнес','Почта для счетов','Приём заказов','Действия'],tenants.map(t=>[esc(t.name),esc(t.email),pill(t.accepting_orders?'Включён':'Остановлен',t.accepting_orders?'':'bad'),button('Ограничения','restrictions',`data-id="${esc(t.id)}"`)])));
     }else if(page==='invitations'){
       const invitations=await api('/platform/invitations');
       target.innerHTML=heading('Приглашения владельцев','Ссылка показывается один раз. Передайте её клиенту лично.',button('+ Приглашение','new-invitation','',true))+panel('Приглашения',table(['Почта','Действует до','Состояние',''],invitations.map(i=>[esc(i.email),date(i.expires_at),i.consumed_at?'Принято':i.revoked_at?'Отозвано':new Date(i.expires_at)<=new Date()?'Истекло':'Ожидает',!i.consumed_at&&!i.revoked_at?button('Отозвать','revoke-invitation',`data-id="${i.id}"`):''])));
     }else if(page==='orders'){
-      target.innerHTML=`${reportDrill?`<div class="report-drill-head">${button("← К аналитике","report-back")}<strong>${esc(reportDrill.title)}</strong><span class="dim">${esc(filters.from)} — ${esc(filters.to)} · Москва</span></div>`:""}${orderFilters.preorders&&!reportDrill?'<div class="orders-views dim">К назначенному времени · время московское</div>':''}<form id="order-filters" class="filter-row order-filters">
-        ${field('number','Номер заказа',orderFilters.number,'search','placeholder="Номер iiko" maxlength="30"')}
-        ${field('phone','Телефон',orderFilters.phone,'tel','placeholder="Номер или часть" maxlength="40" autocomplete="off"')}
-        ${select('branch','Точка',orderFilters.branch,[['','Все точки'],...overview.branches.map(b=>[b.id,b.data.name])])}
-        ${reportDrill?'':select('dateBy','Фильтр по дате',orderFilters.dateBy||'created',[['created','Создания'],['delivery','Получения']])}
-        ${field('from','С даты',orderFilters.from,'date')}${field('to','По дату',orderFilters.to,'date')}
-        ${select('fulfillment','Получение',orderFilters.fulfillment,[['','Все'],['delivery','Доставка'],['pickup','Самовывоз']])}
-        ${select('payment','Оплата',orderFilters.payment,[['','Все'],['paid','Оплачен'],['unpaid','Не оплачен'],['refunded','Возвращён']])}
-        <button type="submit" class="btn primary">Применить</button>${button('Сбросить','orders-reset')}</form>
-        <div class="order-statuses" aria-label="Статусы заказов"></div><div id="order-results" aria-live="polite"></div>`;
+      target.innerHTML='<div id="order-search"></div><div class="order-statuses" aria-label="Статусы заказов"></div><div id="order-results" aria-live="polite"></div>';
+      UnagiOrders.filters($('#order-search'),{values:orderFilters,branches:overview.branches,drill:reportDrill,from:filters.from,to:filters.to});
       checkDelays();await loadOrderResults();
     }else if(page==='deletionRequests'){
       const requests=await api(endpoint('account-deletion-requests'));
@@ -187,35 +182,15 @@
   function captureOrderFilters(){const f=$('#order-filters');if(f)orderFilters={...orderFilters,...formData(f)};}
   async function loadOrderResults(){
     remember();const request=++orderRequest,target=$('#order-results');if(!target)return;
-    $('.order-statuses').innerHTML=button(orderFilters.preorders?'В работе':'Все статусы','orders-status',`data-status="" aria-pressed="${!orderStatuses.length}"`)+orderStatusOptions.map(s=>{
-      if(s==='preorders')return reportDrill?'':button('Предзаказы','orders-view',`data-view="${orderFilters.preorders?'all':'preorders'}" aria-pressed="${!!orderFilters.preorders}"`,!!orderFilters.preorders);
-      return button(label(s),'orders-status',`data-status="${s}" aria-pressed="${orderStatuses.includes(s)}"`);
-    }).join('');
+    UnagiOrders.statuses($('.order-statuses'),orderStatusOptions,orderStatuses,!!orderFilters.preorders,!!reportDrill,label);
     const params=new URLSearchParams({mode,page:orderPage,...Object.fromEntries(Object.entries(orderFilters).filter(([,v])=>v)),statuses:orderStatuses.join(',')});
     target.setAttribute('aria-busy','true');
     try{const result=params.has('phone')
       ?await api(endpoint('orders/search'),{method:'POST',body:Object.fromEntries(params)})
       :await api(endpoint('orders?'+params));if(request!==orderRequest||!target.isConnected)return;
       orderPage=result.page;pageRows=result.orders;remember();
-      const start=Math.max(1,Math.min(orderPage-2,result.pages-4));
-      const numbers=Array.from({length:Math.min(5,result.pages)},(_,i)=>start+i);
-      if(!numbers.includes(result.pages))numbers.push(result.pages);
-      let previous=0;
-      const pages=numbers.map(n=>{const gap=previous&&n>previous+1?'<span class="dim">…</span>':'';previous=n;return gap+button(n,'orders-page',`data-page="${n}" ${n===orderPage?'aria-current="page"':''}`);}).join('');
-      target.innerHTML=(reportDrill?`<div class="report-drill-summary"><span>Заказов: <strong>${result.total}</strong></span><span>Сумма заказов: <strong>${rub(result.totalMinor)}</strong></span>${reportDrill.kind==='completed'?`<span>Средний заказ: <strong>${rub(result.averageMinor)}</strong></span>`:''}${reportDrill.kind==='refunds'?`<span>Возвраты: <strong>${rub(result.refundMinor)}</strong></span>`:''}${reportDrill.kind==='product'?`<span>Выбранное блюдо: <strong>${rub(result.productTotalMinor)}</strong></span>`:''}</div>`:'')+panel((orderFilters.preorders?'Предзаказы · ':'Заказы · ')+result.total,result.orders.length?orderTable(result.orders,true):empty('Заказы не найдены','Измените фильтры'))+
-        `<nav class="orders-pagination" aria-label="Страницы заказов">${button('←','orders-page',`data-page="${orderPage-1}" aria-label="Предыдущая страница" ${orderPage===1?'disabled':''}`)}${pages}${button('→','orders-page',`data-page="${orderPage+1}" aria-label="Следующая страница" ${orderPage===result.pages?'disabled':''}`)}<span class="dim">По 20 заказов</span></nav>`;
-    }catch(error){if(request===orderRequest&&target.isConnected)target.innerHTML=notice('Не удалось загрузить заказы',error.message,true);}finally{if(request===orderRequest)target.removeAttribute('aria-busy');}
-  }
-  function orderAmount(o){
-    if(o.status!=='cancelled'||o.total!==0||o.data.source!=='iiko-import')return rub(o.total);
-    const {originalTotalMinor:amount,originalTotalSource:source}=o.data;
-    if(!amount)return '<span class="dim" title="iiko не передала исходную сумму">Нет данных</span>';
-    const note=source==='gross'?'До скидок':source==='items'?'По позициям':'';
-    return rub(amount)+(note?'<div class="dim">'+note+'</div>':'');
-  }
-  function orderTable(orders,detailed=false){
-    const headers=['Заказ','Бренд / точка',...(detailed?['Клиент','Телефон','Адрес / получение','Получение · МСК']:[]),'Создан','Сумма','Статус','Оплата'];
-    return `<div class="table-wrap"><table class="orders-table"><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${orders.map(o=>`<tr data-action="order" data-id="${esc(o.id)}" tabindex="0" aria-label="Открыть заказ ${esc(o.data.number??'без номера')}"><td><strong>${o.data.number!=null?'№ '+esc(o.data.number):'Ожидает номера'}</strong></td><td>${esc(o.data.brandName)}<br><span class="dim">${esc(o.data.branchName)}</span></td>${detailed?`<td>${esc(o.customer?.name||'Не указано')}</td><td class="order-phone">${esc(o.customer?.phone||'Не указан')}</td><td class="order-address">${o.data.fulfillment==='pickup'?'Самовывоз':esc(o.customer?.address||'Адрес не указан')}</td><td>${o.data.promisedAt?`<strong>${orderDate(o.data.promisedAt)}</strong>`:'—'}</td>`:''}<td>${orderDate(o.created_at)}</td><td>${orderAmount(o)}</td><td>${pill(label(o.status),o.status==='cancelled'?'bad':'')}</td><td>${pill(label(o.payment_status),o.payment_status==='unpaid'?'warn':'')}</td></tr>`).join('')}</tbody></table></div>`;
+      UnagiOrders.results(target,result,!!orderFilters.preorders,reportDrill,{rub,label,orderDate});
+    }catch(error){if(request===orderRequest&&target.isConnected)UnagiOrders.failure(target,error.message);}finally{if(request===orderRequest)target.removeAttribute('aria-busy');}
   }
   async function editMenuParents(brand){
     const path=endpoint('menu-parents/'+encodeURIComponent(brand));
@@ -342,8 +317,8 @@
       finally{load.disabled=false;}
     };
   }
-  function dialog(title,body,submitText=null,submit=null){modalSubmit=submit;$('#modal').innerHTML=`<div class="modal-backdrop"><section class="dialog" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="dialog-head"><h2>${esc(title)}</h2><button class="btn ghost" data-action="close" aria-label="Закрыть">✕</button></div><form id="dialog-form"><div class="dialog-body"><div id="dialog-error" class="error hidden"></div>${body}</div><div class="dialog-footer">${button('Закрыть','close')}${submitText?`<button class="btn primary" type="submit">${submitText}</button>`:''}</div></form></section></div>`;$('.dialog input, .dialog select, .dialog button')?.focus();}
-  function close(){modalSubmit=null;$('#modal').innerHTML='';}
+  function dialog(title,body,submitText=null,submit=null){UnagiOrders.disposeDialog();modalSubmit=submit;$('#modal').innerHTML=`<div class="modal-backdrop"><section class="dialog" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="dialog-head"><h2>${esc(title)}</h2><button class="btn ghost" data-action="close" aria-label="Закрыть">✕</button></div><form id="dialog-form"><div class="dialog-body"><div id="dialog-error" class="error hidden"></div>${body}</div><div class="dialog-footer">${button('Закрыть','close')}${submitText?`<button class="btn primary" type="submit">${submitText}</button>`:''}</div></form></section></div>`;$('.dialog input, .dialog select, .dialog button')?.focus();}
+  function close(){UnagiOrders.disposeDialog();modalSubmit=null;$('#modal').innerHTML='';}
   const field=(key,title,value='',type='text',extra='')=>`<label class="field"><span>${esc(title)}</span><input name="${key}" type="${type}" value="${esc(value)}" ${extra}></label>`;
   const select=(key,title,value,options)=>`<label class="field"><span>${esc(title)}</span><select name="${key}">${options.map(([v,n])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`;
   const check=(key,title,value)=>`<label class="field check"><input name="${key}" type="checkbox" ${value?'checked':''}><span>${esc(title)}</span></label>`;
@@ -427,8 +402,14 @@
     $('#preview-headline').style.color=r*.299+g*.587+b*.114>150?'#191919':'#ffffff';
     $('#preview-headline').textContent=d.headline||'';}
   async function orderDialog(orderId){const o=await api(endpoint('orders/'+orderId));const transition={new:['accepted','cancelled'],accepted:['preparing','cancelled'],preparing:['ready','cancelled'],ready:['delivering','completed','cancelled'],delivering:['completed','cancelled'],completed:[],cancelled:[]};const actions=o.mode==='sandbox'?[...(transition[o.status]||[]),...(o.payment_status==='unpaid'&&o.status!=='cancelled'?['mark_paid']:[]),...(o.payment_status==='paid'&&['platform','owner','manager'].includes(user.role)?['refund']:[])]:[];
-    dialog('Заказ '+(o.data.number!=null?'№ '+o.data.number:'без номера'),`<div class="detail-grid"><div><span>Бренд</span>${esc(o.data.brandName)}</div><div><span>Точка</span>${esc(o.data.branchName)}</div><div><span>Клиент</span>${esc(o.customer?.name||'Не указано')}</div><div><span>Телефон</span>${esc(o.customer?.phone||'Не указан')}</div><div><span>Получение</span>${o.data.fulfillment==='pickup'?'Самовывоз':esc(o.customer?.address||'Адрес не указан')}</div><div><span>Создан · МСК</span>${orderDate(o.created_at)}</div><div><span>${o.data.fulfillment==='pickup'?'Самовывоз':'Доставка'} · МСК</span>${o.data.promisedAt?orderDate(o.data.promisedAt):'—'}</div><div><span>Статус</span>${esc(label(o.status))}</div></div>${o.mode==='live'?notice('Заказ iiko',esc(o.data.methodName||'Способ оплаты не указан')):notice('Тестовый заказ','Все операции ниже локальные: в iiko и банк ничего не отправляется.')}${table(['Блюдо','Кол-во','Сумма'],o.data.lines.map(l=>[esc(l.name),l.quantity,rub(l.sum)]))}<div class="section-space"><strong>Итого: ${orderAmount(o)}</strong></div><div class="timeline">${o.events.map(e=>`<div class="timeline-item">${esc(e.type)}<small>${date(e.created_at)}</small>${e.details.reason?'<small>'+esc(e.details.reason)+'</small>':''}</div>`).join('')}</div>${actions.length?'<div class="form-grid">'+select('action','Действие',actions[0],actions.map(k=>[k,k==='mark_paid'?'Отметить тестовую оплату':k==='refund'?'Тестовый возврат':label(k)]))+field('reason','Причина / комментарий','','text','required minlength="3" maxlength="300"')+'</div>':''}`,actions.length?'Выполнить тестовое действие':null,async form=>{await api(endpoint('orders/'+o.id+'/action'),{method:'POST',body:{...formData(form),revision:o.revision}});close();toast('Тестовый заказ обновлён');await loadPage();});}
-  async function loginPage(){user=null;$('#app').innerHTML=`<div class="login"><section class="login-story"><div class="wordmark"><img src="/assets/unagi-logo.png" alt="UNAGI"></div><div><div class="eyebrow">Одно пространство для вашего бизнеса</div><h1>Больше внимания<br>вашим гостям.</h1><p>Заказы, бренды и работа заведений — в одном кабинете. Всё под контролем, от первого блюда до последнего заказа.</p></div><footer>UNAGI · кабинет бизнеса</footer></section><section class="login-form"><form id="login" class="login-box"><span class="login-badge">Кабинет бизнеса</span><h2>С возвращением</h2><p class="sub">Войдите с учётной записью сотрудника.</p><div id="login-error" class="error hidden"></div>${field('email','Электронная почта','','email','required autocomplete="username"')}${field('password','Пароль','','password','required autocomplete="current-password"')}<button class="btn primary" type="submit">Войти в кабинет →</button><p class="account-note">Используйте доступ, выданный администратором вашего бизнеса.</p></form></section></div>`;}
+    dialog('Заказ '+(o.data.number!=null?'№ '+o.data.number:'без номера'),'<div id="order-details"></div>',
+      actions.length?'Выполнить тестовое действие':null,async form=>{
+        await api(endpoint('orders/'+o.id+'/action'),{method:'POST',body:{...formData(form),revision:o.revision}});
+        close();toast('Тестовый заказ обновлён');await loadPage();
+      });
+    UnagiOrders.details($('#order-details'),o,{rub,label,orderDate,date},actions);
+  }
+  async function loginPage(){UnagiOrders.dispose();user=null;$('#app').innerHTML=`<div class="login"><section class="login-story"><div class="wordmark"><img src="/assets/unagi-logo.png" alt="UNAGI"></div><div><div class="eyebrow">Одно пространство для вашего бизнеса</div><h1>Больше внимания<br>вашим гостям.</h1><p>Заказы, бренды и работа заведений — в одном кабинете. Всё под контролем, от первого блюда до последнего заказа.</p></div><footer>UNAGI · кабинет бизнеса</footer></section><section class="login-form"><form id="login" class="login-box"><span class="login-badge">Кабинет бизнеса</span><h2>С возвращением</h2><p class="sub">Войдите с учётной записью сотрудника.</p><div id="login-error" class="error hidden"></div>${field('email','Электронная почта','','email','required autocomplete="username"')}${field('password','Пароль','','password','required autocomplete="current-password"')}<button class="btn primary" type="submit">Войти в кабинет →</button><p class="account-note">Используйте доступ, выданный администратором вашего бизнеса.</p></form></section></div>`;}
   let invitationToken=new URLSearchParams(location.hash.slice(1)).get('invite');
   if(invitationToken)history.replaceState(null,'',location.pathname);
   function invitationPage(){

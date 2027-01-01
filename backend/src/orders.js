@@ -62,7 +62,17 @@ export function registerOrders(app,db,config){
     const recent=await rows(db,'SELECT * FROM orders WHERE tenant_id=$1 AND mode=$2 ORDER BY created_at DESC,id DESC LIMIT 300',[tenant,mode]);
     return recent.map(o=>({...o,status:businessStatus(o)}));
   });
-  app.get('/api/admin/:tenant/orders/:id',async req=>{const tenant=await app.scope(req),order=await one(db,'SELECT * FROM orders WHERE tenant_id=$1 AND id=$2',[tenant,req.params.id]);need(order,404,'Заказ не найден');const customer=order.customer_id?await one(db,'SELECT profile_encrypted,phone_encrypted FROM customers WHERE tenant_id=$1 AND id=$2',[tenant,order.customer_id]):{};return {...adminOrderView({...order,...customer},config.key),events:await rows(db,'SELECT type,details,created_at FROM events WHERE tenant_id=$1 AND order_id=$2 ORDER BY id',[tenant,order.id])};});
+  app.get('/api/admin/:tenant/orders/:id',async req=>{
+    const tenant=await app.scope(req);
+    const order=await one(db,`SELECT o.*,c.profile_encrypted,c.phone_encrypted,b.status AS bank_status
+      FROM orders o
+      LEFT JOIN customers c ON c.tenant_id=o.tenant_id AND c.id=o.customer_id
+      LEFT JOIN bank_checkout b ON b.id=o.id
+      WHERE o.tenant_id=$1 AND o.id=$2`,[tenant,req.params.id]);
+    need(order,404,'Заказ не найден');
+    const events=await rows(db,'SELECT type,details,created_at FROM events WHERE tenant_id=$1 AND order_id=$2 ORDER BY id',[tenant,order.id]);
+    return {...adminOrderView(order,config.key),events};
+  });
   app.post('/api/admin/:tenant/orders/sandbox',async req=>{need(!config.production,403,'Тестовые заказы недоступны на рабочем сервере');const tenant=await app.scope(req,['owner','manager','operator']);return createSandbox(db,tenant,orderInput.parse(req.body),req.headers['idempotency-key'],req.user.id);});
   app.post('/api/admin/:tenant/orders/:id/action',async req=>{
     const tenant=await app.scope(req,['owner','manager','operator']),body=z.object({action:z.enum(['accepted','preparing','ready','delivering','completed','cancelled','mark_paid','refund']),revision:z.number().int().positive(),reason:z.string().trim().min(3).max(300)}).strict().parse(req.body);

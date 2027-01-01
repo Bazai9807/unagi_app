@@ -20,6 +20,7 @@ checkRemote();
 for(const [cwd,pattern] of [['.','tests/*.test.cjs'],['backend','test/*.test.js']])
   execFileSync(process.execPath,['--test','--test-isolation=none',pattern],{stdio:'inherit',cwd});
 await import('./package-server.mjs');
+execFileSync(process.execPath,['--test','test/*.test.mjs'],{cwd:'admin',stdio:'inherit'});
 const folder='artifacts/server/';
 const digest=readFileSync(folder+'server.sha256','utf8').slice(0,64);
 const stage=ssh('mktemp -d /home/unagi-release-XXXXXXXX');

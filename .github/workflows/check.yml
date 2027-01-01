@@ -49,17 +49,20 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci --prefix backend --no-fund --no-audit
+      - run: npm ci --prefix admin --no-fund --no-audit
       - run: npm test
       - run: bash -n scripts/deploy-server.sh && node --check scripts/publish-server.mjs
       - run: node --check backend/public/app.js && node --check shared/www/app.js
       - run: npm test --prefix backend
+      - run: node scripts/package-server.mjs
       - run: npm run test:postgres --prefix backend
         env:
           PGDATABASE: unagi_check_ci
           PGHOST: 127.0.0.1
           PGUSER: postgres
           PGPASSWORD: local_ci_only
-      - run: node scripts/package-server.mjs
+      - run: node admin/node_modules/playwright-core/cli.js install --with-deps chromium --only-shell
+      - run: npm test --prefix admin
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.ref == 'refs/heads/main'
         with:

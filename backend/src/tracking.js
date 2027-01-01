@@ -1,4 +1,4 @@
-import {adminOrderView} from './admin-orders.js';
+import {adminOrderView,paymentReview} from './admin-orders.js';
 import {orderDetails,refreshDetails} from './order-details.js';
 import {one,rows,record} from './db.js';
 import {unseal} from './security.js';
@@ -55,11 +55,7 @@ export function registerTracking(app,db,config,apply){
     const orders=await rows(db,`SELECT o.*,c.profile_encrypted,c.phone_encrypted,
         CASE WHEN o.status='sending' AND o.created_at<now()-interval '2 minutes' THEN 'Проверить отправку в iiko'
           WHEN o.status='review' AND o.data->>'submissionExpired'='true' THEN 'Заказ не отправлен в iiko'
-          WHEN o.status='review' THEN 'Проверить сумму в iiko'
-          WHEN b.status='submitted' AND o.status='cancelled' AND o.payment_status='paid'
-            AND o.data->>'cancellationReason'='Перенос на другую точку' THEN 'Сверить оплату при переносе'
-          WHEN b.status='submitted' AND o.status IN ('cancelled','rejected') AND o.payment_status='paid'
-            THEN 'Проверить возврат оплаты' END AS attention
+          WHEN o.status='review' THEN 'Проверить сумму в iiko' END AS attention, b.status AS bank_status
       FROM orders o
       LEFT JOIN customers c ON c.tenant_id=o.tenant_id AND c.id=o.customer_id
       LEFT JOIN bank_checkout b ON b.id=o.id
@@ -67,7 +63,8 @@ export function registerTracking(app,db,config,apply){
         (b.status='submitted' AND o.status IN ('cancelled','rejected') AND o.payment_status='paid'))`,[tenant]);
     return orders.flatMap(row=>{
       const {id,number,branch,due,mode,late,stale}=summary(row);
-      if(row.attention)return [{id,number,branch,mode,attention:row.attention,due:0,customer:adminOrderView(row,config.key).customer}];
+      const attention=row.attention||paymentReview(row)?.title;
+      if(attention)return [{id,number,branch,mode,attention,due:0,customer:adminOrderView(row,config.key).customer}];
       if(!late||stale)return [];
       return [{id,number,branch,due,mode,customer:adminOrderView(row,config.key).customer}];
     }).sort((a,b)=>a.due-b.due);

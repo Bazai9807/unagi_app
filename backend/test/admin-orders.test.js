@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {database} from '../src/db.js';
 import {id,seal,keyedHash} from '../src/security.js';
 import {aggregateReports} from '../src/reports.js';
-import {adminOrders} from '../src/admin-orders.js';
+import {adminOrders,paymentReview,adminOrderView} from '../src/admin-orders.js';
 
 test('admin pagination isolates tenants and combines multiple statuses, dates and exact number',async t=>{
  const db=await database({dataDir:'memory://'});t.after(()=>db.close());const key='ab'.repeat(32);
@@ -57,4 +57,15 @@ test('preorders use Moscow pickup or delivery time, active by default, independe
   assert.deepEqual(await list({fulfillment:'pickup'}),[1]);
   assert.deepEqual(await list({dateBy:'created'}),[]);
   assert.deepEqual(await list({dateBy:'delivery',preorders:undefined}),[1,4,5,2]);
+});
+
+test('paid restaurant cancellations and transfers go to manual review only for a matching checkout',()=>{
+  const row={mode:'live',status:'cancelled',payment_status:'paid',bank_status:'submitted',data:{}};
+  const shown=adminOrderView(row);
+  assert.equal(shown.paymentReview.kind,'manual');
+  assert.equal(shown.bank_status,undefined);
+  assert.equal(paymentReview({...row,data:{cancellationReason:'Перенос на другую точку'}}).kind,'transfer');
+  assert.equal(paymentReview({...row,status:'rejected'}).kind,'automatic');
+  for(const change of [{mode:'sandbox'},{status:'ready'},{payment_status:'refunded'},{bank_status:null},{bank_status:'refunded'}])
+    assert.equal(paymentReview({...row,...change}),null);
 });
