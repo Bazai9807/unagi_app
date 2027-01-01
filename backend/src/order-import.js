@@ -141,11 +141,14 @@ export async function syncIikoOrders(db,config,read){
 export function registerOrderImport(app,db,config){
   app.get('/api/admin/:tenant/order-import-status',async req=>{
     const tenant=await app.scope(req,['owner','manager','operator','analyst']);
-    return rows(db,`SELECT b.data->>'name' AS branch,s.data->>'lastSuccess' AS synced,s.data->>'failedDay' AS failed
+    const includeAll=req?.query?.all==='yes';
+    const result=await rows(db,`SELECT b.data->>'name' AS branch,s.data->>'lastSuccess' AS synced,s.data->>'failedDay' AS failed,
+        (s.data->>'error' IS NOT NULL OR COALESCE((s.data->>'lastSuccess')::timestamptz,s.created_at)<now()-interval '15 minutes') AS warning
       FROM records b JOIN records s ON s.tenant_id=b.tenant_id AND s.kind='orderImport'
         AND s.id=(b.data->>'brandId')||':'||(b.data->>'organizationId')
       WHERE b.tenant_id=$1 AND b.kind='branch' AND b.data->>'active'='true'
-        AND (s.data->>'error' IS NOT NULL OR COALESCE((s.data->>'lastSuccess')::timestamptz,s.created_at)<now()-interval '15 minutes')`,[tenant]);
+    `,[tenant]);
+    return includeAll?result:result.filter(r=>r.warning).map(({warning,...rest})=>rest);
   });
   if(!config.production)return;
   let running;

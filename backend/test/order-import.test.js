@@ -80,6 +80,8 @@ test('daily import recovers preorders, continues after failure and clears the al
   error=false;info.order.status='Cancelled';
   await syncIikoOrders(db,{key},read);
   assert.deepEqual(await check(),[]);
+  const status=await check({query:{all:'yes'}});
+  assert.ok(status.length&&status.every(r=>r.synced&&!r.warning));
   result=await rows(db,'select * from orders');assert.equal(result.length,1);assert.equal(result[0].status,'cancelled');
   await syncIikoOrders(db,{key},read);
   assert.equal((await rows(db,'select revision from orders'))[0].revision,result[0].revision);

@@ -12,6 +12,11 @@ test('admin pagination isolates tenants and combines multiple statuses, dates an
  const first=await adminOrders(db,'a',{page:1},key);assert.equal(first.total,44);assert.equal(first.pages,3);assert.equal(first.orders.length,20);assert.equal(first.orders[0].customer.name,'Guest');assert.equal(first.orders[0].customer.phone,'+79990000001');
  await db.query(`UPDATE orders SET data=data||$1::jsonb WHERE (data->>'number')::integer>=5`,
    [JSON.stringify({phoneHash:keyedHash('+79990000001',key)})]);
+ const combined=await adminOrders(db,'a',{search:'0001',statuses:'ready'},key);
+ assert.equal(combined.total,22);
+ assert.deepEqual(combined.counts,{all:44,active:22,preorders:0,byStatus:{ready:22,closed:22}});
+ assert.equal((await adminOrders(db,'a',{search:'№ 11'},key)).total,1);
+ assert.equal((await adminOrders(db,'a',{search:'8 (999) 000-00-01'},key)).total,44);
  const byPhone=await adminOrders(db,'a',{phone:'8 (999) 000-00-01',page:3},key);
  assert.equal(byPhone.total,44);assert.equal(byPhone.orders.length,4);assert.equal(byPhone.totalMinor,4400);
  assert.equal((await adminOrders(db,'a',{phone:'0001',statuses:'ready'},key)).total,22);
@@ -51,12 +56,15 @@ test('preorders use Moscow pickup or delivery time, active by default, independe
       VALUES($1,'a','b','point',$1,'x',$2,'unpaid','live',$3,100,'2026-12-22T12:00:00+03:00')`,[id(),status,JSON.stringify({number:n,preorder,promisedAt:Date.parse(due),fulfillment:n===1?'pickup':'delivery'})]);
   }
   const filters={preorders:'yes',from:'2026-12-31',to:'2026-12-31'};
+  const counts=(await adminOrders(db,'a',filters,'')).counts;
+  assert.equal(counts.preorders,2);assert.equal(counts.byStatus.cancelled,1);assert.equal(counts.all,4);
   const list=async q=>(await adminOrders(db,'a',{...filters,...q},'')).orders.map(x=>x.data.number);
   assert.deepEqual(await list({}),[1,2]);
   assert.deepEqual(await list({statuses:'cancelled'}),[4]);
   assert.deepEqual(await list({fulfillment:'pickup'}),[1]);
   assert.deepEqual(await list({dateBy:'created'}),[]);
   assert.deepEqual(await list({dateBy:'delivery',preorders:undefined}),[1,4,5,2]);
+  assert.deepEqual(await list({dateBy:'created',from:undefined,to:undefined,sort:'due',preorders:undefined}),[1,4,5,2,3]);
 });
 
 test('paid restaurant cancellations and transfers go to manual review only for a matching checkout',()=>{

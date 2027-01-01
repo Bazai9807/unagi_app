@@ -3,6 +3,7 @@
   'use strict';
   const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const rub=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:2}).format(Number(n||0)/100);
+  const orderMoney=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',minimumFractionDigits:n%100?2:0}).format(Number(n||0)/100);
   const orderDate=s=>new Date(s).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Moscow'});
   const date=s=>new Date(s).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
   const labels={sending:'Проверяем отправку',unconfirmed:'Ждёт звонка',rejected:'Ошибка создания',review:'Проверить сумму',delivered:'Доставлен',closed:'Закрыт',new:'Новый',accepted:'Принят',preparing:'Готовится',ready:'Готов',delivering:'Доставляется',completed:'Выполнен',cancelled:'Отменён',transferred:'Перенесён на другую точку',unpaid:'Не оплачен',paid:'Оплачен',refunded:'Возвращён',delivery:'Доставка',pickup:'Самовывоз',dinein:'В зале',pending:'В очереди',sending:'Отправка',sent:'Отправлено',unknown:'Результат неизвестен',owner:'Владелец',manager:'Управляющий',operator:'Оператор',analyst:'Аналитик',platform:'Разработчик',cash:'Наличные',card:'Карта',sbp:'СБП',qr:'QR-код',manual:'Ручное подтверждение'};
@@ -11,6 +12,7 @@
   const portalTitle=()=> 'Кабинет бизнеса';
   const technical=(...args)=>['platform','owner'].includes(user.role)?field(...args):'';
   let user=null,tenant='unagi',tenants=[],overview=null,page='overview',mode='live',themeRecord=null,modalSubmit=null,toastTimer;
+  let delays=[],syncInfo=null;
   let orderFilters={number:'',branch:'',from:'',to:'',fulfillment:'',payment:''},orderStatuses=[],orderPage=1,orderRequest=0,reportDrill=null;
   const moscowToday=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'});
   let filters={from:moscowToday.slice(0,8)+'01',to:moscowToday};
@@ -47,7 +49,7 @@
   function forgetViews(){
     try{sessionStorage.removeItem(viewKey());}catch{}
   }
-  const nav=[['overview','📊','Обзор'],['tenants','🏢','Бизнесы'],['invitations','✉️','Приглашения'],['orders','📦','Заказы'],['deletionRequests','🗑','Удаление аккаунтов'],['brands','🍣','Бренды и точки'],['legalEntity','🏢','Продавцы'],['catalog','📖','Меню'],['push','🔔','Уведомления'],['guests','👤','Гости'],['loyalty','🎁','Лояльность'],['appSettings','⚙','Настройки'],['appearance','🎨','Оформление'],['reports','📖','Аналитика'],['team','👥','Сотрудники'],['billing','🧾','Тариф и счета'],['integrations','🔗','Интеграции'],['audit','📋','Журнал действий'],['mail','✉️','Письма'],['security','🔒','Безопасность']];
+  const nav=[['overview','Обзор'],['tenants','Бизнесы'],['invitations','Приглашения'],['orders','Заказы'],['deletionRequests','Удаление аккаунтов'],['brands','Бренды и точки'],['legalEntity','Продавцы'],['catalog','Меню'],['push','Уведомления'],['guests','Гости'],['loyalty','Лояльность'],['appSettings','Настройки'],['appearance','Оформление'],['reports','Аналитика'],['team','Сотрудники'],['billing','Тариф и счета'],['integrations','Интеграции'],['audit','Журнал действий'],['mail','Письма'],['security','Безопасность']];
   function allowed(key){if(['tenants','mail','invitations','guestSync'].includes(key))return user.role==='platform';if(key==='integrations')return ['platform','owner'].includes(user.role);if(['team','billing','guests','segments'].includes(key))return ['platform','owner'].includes(user.role);if(['reports'].includes(key))return ['platform','owner','manager','analyst'].includes(user.role);if(['appSettings','audit','billing','push','loyalty','appearance','brands','legalEntity','deletionRequests'].includes(key))return ['platform','owner','manager'].includes(user.role);return true;}
   function toast(message){$('#toast').textContent=message;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),4000);}
   async function api(path,options={}){
@@ -71,6 +73,7 @@
   async function loadPage(){
     if(!allowed(page))page='overview';
     remember();
+    delays=[];syncInfo=null;lastCounts=undefined;
     shell();
     checkImport();
     const target=$('#content');
@@ -98,7 +101,10 @@
         }
         case 'invitations':return business(await api('/platform/invitations'));
         case 'orders':
-          target.innerHTML='<div id="order-search"></div><div class="order-statuses" aria-label="Статусы заказов"></div><div id="order-results" aria-live="polite"></div>';
+          target.classList.add('order-workspace');
+          target.innerHTML='<div class="order-strip"><div id="order-tabs"></div><span id="order-sync"></span><button data-action="refresh" aria-label="Обновить заказы" title="Обновить заказы"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6"/></svg></button></div><div id="order-search"></div><div class="order-statuses" aria-label="Статусы заказов"></div><div id="order-alerts" role="region" aria-label="Заказы, требующие внимания"></div><div id="order-results" aria-live="polite"></div>';
+          paintSync();
+          orderControls();
           UnagiAdmin.filters($('#order-search'),{values:orderFilters,branches:overview.branches,drill:reportDrill,from:filters.from,to:filters.to});
           await loadOrderResults();
           return;
@@ -150,17 +156,39 @@
       remember();
     }
   });
-  function captureOrderFilters(){const f=$('#order-filters');if(f)orderFilters={...orderFilters,...formData(f)};}
+  function captureOrderFilters(){
+    const f=$('#order-filters');if(!f)return;
+    const {number,phone,search,...rest}=orderFilters;
+    orderFilters={...rest,...formData(f)};
+  }
+  let lastCounts;
+  function orderControls(counts=lastCounts){
+    lastCounts=counts;
+    const planned=!!orderFilters.preorders;
+    UnagiAdmin.orderTabs($('#order-tabs'),planned,!!reportDrill,counts);
+    UnagiAdmin.statuses($('.order-statuses'),orderStatusOptions,orderStatuses,planned,label,counts);
+    const badge=$('#nav-active');
+    if(badge&&counts){badge.hidden=!counts.active;badge.textContent=String(counts.active);badge.title='В работе по текущим фильтрам';}
+  }
+  function paintSync(){
+    const el=$('#order-sync');if(!el)return;
+    const ready=syncInfo?.length&&syncInfo.every(r=>Number.isFinite(Date.parse(r.synced))&&!r.warning);
+    el.className=ready?'synced':'';
+    el.textContent=ready?'iiko · '+new Date(Math.min(...syncInfo.map(r=>Date.parse(r.synced)))).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'}):'iiko · —';
+    el.title=ready?'Последняя успешная синхронизация по всем точкам · МСК':'Нет подтверждения синхронизации';
+  }
   async function loadOrderResults(){
     remember();const request=++orderRequest,target=$('#order-results');if(!target)return;
-    UnagiAdmin.statuses($('.order-statuses'),orderStatusOptions,orderStatuses,!!orderFilters.preorders,!!reportDrill,label);
+
     const params=new URLSearchParams({mode,page:orderPage,...Object.fromEntries(Object.entries(orderFilters).filter(([,v])=>v)),statuses:orderStatuses.join(',')});
     target.setAttribute('aria-busy','true');
-    try{const result=params.has('phone')
+    try{const result=params.has('phone')||params.has('search')
       ?await api(endpoint('orders/search'),{method:'POST',body:Object.fromEntries(params)})
       :await api(endpoint('orders?'+params));if(request!==orderRequest||!target.isConnected)return;
       orderPage=result.page;remember();
-      UnagiAdmin.results(target,result,!!orderFilters.preorders,reportDrill,{rub,label,orderDate});
+      orderControls(result.counts);
+      UnagiAdmin.results(target,result,!!orderFilters.preorders,reportDrill,{rub:orderMoney,label,orderDate},orderFilters.sort?orderFilters.sort==='due':orderFilters.dateBy==='delivery');
+      UnagiAdmin.orderAlerts($('#order-alerts'),delays);
     }catch(error){if(request===orderRequest&&target.isConnected)UnagiAdmin.failure(target,error.message);}finally{if(request===orderRequest)target.removeAttribute('aria-busy');}
   }
   async function editMenuParents(brand){
@@ -388,7 +416,7 @@
   if(invitationToken)history.replaceState(null,'',location.pathname);
   function invitationPage(){UnagiAdmin.dispose();UnagiAdmin.auth($('#app'),true);}
   async function initialize(){if(invitationToken){invitationPage();return;}try{user=await api('/auth/me');const expected='/business';if(location.pathname!==expected){location.replace(expected);return;}document.title=portalTitle()+' · UNAGI';if(user.role==='platform'){tenants=await api('/platform/tenants');tenant=tenants[0]?.id||'unagi';}else tenant=user.tenantId;restore(true);await loadPage();}catch{loginPage();}}
-  document.addEventListener('submit',async e=>{const form=e.target;e.preventDefault();const submit=form.querySelector('button[type=submit]');if(submit?.disabled)return;if(submit)submit.disabled=true;
+  document.addEventListener('submit',async e=>{const form=e.target;e.preventDefault();const submit=form.id==='order-filters'?null:form.querySelector('button[type=submit]');if(submit?.disabled)return;if(submit)submit.disabled=true;
     try{
       if(form.id==='accept-invitation'){const result=await api('/auth/invitations/accept',{method:'POST',body:{...formData(form),token:invitationToken}});invitationToken=null;user=null;loginPage();$('#login [name=email]').value=result.email;toast('Кабинет создан. Войдите с вашим паролем.');}
       else if(form.id==='login'){const b=formData(form);if(!b.code)delete b.code;await api('/auth/login',{method:'POST',body:{...b,portal}});await initialize();}
@@ -424,17 +452,22 @@
     else if(a==='close')close();
     else if(a==='logout'){await api('/auth/logout',{method:'POST'});forgetViews();close();loginPage();}
     else if(a==='create'||a==='edit'){branchFormDraft=null;await recordForm(b.dataset.kind,a==='edit'?b.dataset.id:undefined);}
+    else if(a==='orders-sort'){
+      captureOrderFilters();
+      const due=orderFilters.sort?orderFilters.sort==='due':orderFilters.dateBy==='delivery';
+      orderFilters.sort=due?'latest':'due';orderPage=1;await loadOrderResults();
+    }
     else if(a==='orders-page'){orderPage=Number(b.dataset.page);await loadOrderResults();}
-    else if(a==='orders-status'){captureOrderFilters();const status=b.dataset.status;orderStatuses=status?(orderStatuses.includes(status)?orderStatuses.filter(s=>s!==status):[...orderStatuses,status]):[];orderPage=1;await loadOrderResults();}
+    else if(a==='orders-status'){captureOrderFilters();const status=b.dataset.status;orderStatuses=status?(orderStatuses.includes(status)?orderStatuses.filter(s=>s!==status):[...orderStatuses,status]):[];orderPage=1;orderControls();await loadOrderResults();}
     else if(a==='orders-reset'||a==='orders-view'){
       const preorders=a==='orders-reset'?!!orderFilters.preorders:b.dataset.view==='preorders';
       if(page==='orders'&&a==='orders-view'&&preorders===!!orderFilters.preorders)return;
-      const row=a==='orders-view'?$('.order-statuses'):null;
-      const scrollLeft=row?.scrollLeft;
+      const keep=a==='orders-view'&&page==='orders'&&!reportDrill?orderFilters:{};
       page='orders';
-      reportDrill=null;orderFilters=preorders?{preorders:'yes',dateBy:'delivery'}:{};
+      reportDrill=null;
+      const {preorders:previous,sort,dateBy,...remaining}=keep;
+      orderFilters=preorders?{...remaining,preorders:'yes',dateBy:'delivery'}:{...remaining};
       orderStatuses=[];orderPage=1;await loadPage();
-      if(scrollLeft&&$('.order-statuses'))$('.order-statuses').scrollLeft=scrollLeft;
     }
     else if(a==='order')await orderDialog(b.dataset.id);
     else if(a==='brand-theme'){selectedBrand=b.dataset.id;page='appearance';await loadPage();}
@@ -727,6 +760,8 @@
     try{
       const list=await api(endpoint('delays'));
       if(!content.isConnected||tenant!==scope)return;
+      const alerts=content.querySelector('#order-alerts');
+      if(alerts){delays=list;UnagiAdmin.orderAlerts(alerts,delays);return;}
       const old=content.querySelector('[data-delays]');
       if(!list.length){old?.remove();return;}
       const box=old||document.createElement('div');
@@ -757,11 +792,13 @@
     const box=$('#import-warning'),scope=tenant;
     if(!box||!user||document.hidden)return;
     try{
-      const list=await api(endpoint('order-import-status'));
+      const info=await api(endpoint('order-import-status?all=yes'));
       if(!box.isConnected||tenant!==scope)return;
+      syncInfo=info;paintSync();
+      const list=info.filter(x=>x.warning);
       const details=list.map(x=>[x.branch,x.failed?'сбой за '+x.failed.split('-').reverse().join('.'):'',x.synced?'последняя синхронизация '+orderDate(x.synced)+' МСК':''].filter(Boolean).join(' · '));
       box.innerHTML=list.length?notice('Часть заказов из iiko может отсутствовать',details.join(' / '),true):'';
-    }catch{if(box.isConnected&&tenant===scope)box.innerHTML=notice('Не удалось проверить синхронизацию с iiko','Проверка повторится через минуту.',true);}
+    }catch{if(box.isConnected&&tenant===scope){syncInfo=null;paintSync();box.innerHTML=notice('Не удалось проверить синхронизацию с iiko','Проверка повторится через минуту.',true);}}
   }
   setInterval(checkImport,60000);
   setInterval(checkDelays,20000);

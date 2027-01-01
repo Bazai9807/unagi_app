@@ -6,7 +6,7 @@ import { Guests, Sync } from './pages/guests';
 import { Icons, Push, Theme } from './pages/settings';
 
 export { dispose, disposeDialog } from './ui';
-export { filters, statuses, failure, results, details } from './pages/orders';
+export { filters, statuses, failure, results, details, orderTabs, orderAlerts } from './pages/orders';
 
 function mount<P extends object>(Component: ComponentType<P>) {
   return (target: Element, props: P) => render(target, <Component {...props} />);
@@ -23,25 +23,78 @@ export function guests(target: Element, props: ComponentProps<typeof Guests>) {
   render(target, <Guests key={++revision} {...props} />);
 }
 
+import {
+  LayoutDashboard,
+  Building2,
+  MailPlus,
+  Package,
+  UserRoundMinus,
+  Store,
+  BriefcaseBusiness,
+  BookOpen,
+  Bell,
+  Users,
+  Gift,
+  Settings,
+  Palette,
+  ChartNoAxesCombined,
+  Contact,
+  ReceiptText,
+  Plug,
+  ClipboardList,
+  Mail,
+  ShieldCheck,
+  LogOut,
+  type LucideIcon,
+} from 'lucide-react';
+
+const navIcons: Record<string, LucideIcon> = {
+  overview: LayoutDashboard,
+  tenants: Building2,
+  invitations: MailPlus,
+  orders: Package,
+  deletionRequests: UserRoundMinus,
+  brands: Store,
+  legalEntity: BriefcaseBusiness,
+  catalog: BookOpen,
+  push: Bell,
+  guests: Users,
+  loyalty: Gift,
+  appSettings: Settings,
+  appearance: Palette,
+  reports: ChartNoAxesCombined,
+  team: Contact,
+  billing: ReceiptText,
+  integrations: Plug,
+  audit: ClipboardList,
+  mail: Mail,
+  security: ShieldCheck,
+};
+function NavIcon({ id }: { id: string }) {
+  const Icon = navIcons[id];
+  return Icon ? <Icon size={20} strokeWidth={1.75} aria-hidden="true" /> : null;
+}
 interface Shell {
   page: string;
   user: Identity;
-  nav: [string, string, string][];
+  nav: [string, string][];
   tenant: string;
   tenants: { id: string; name: string }[];
   label: (s: string) => string;
   portalTitle: string;
 }
 export function shell(target: Element, { nav, page, tenant, tenants, user, label, portalTitle }: Shell) {
-  const link = (key: string, name: string, icon?: string) => (
+  const link = (key: string, name: string, icon = false) => (
     <button
       key={key}
+      aria-current={page === key ? 'page' : undefined}
       className={'nav-link ' + (page === key ? 'active' : '')}
       data-action="nav"
       data-page={key}
     >
-      {icon && <span className="ico">{icon}</span>}
+      {icon && <NavIcon id={key} />}
       {name}
+      {key === 'orders' && <span className="nav-count" id="nav-active" hidden />}
     </button>
   );
   const platform = user.role === 'platform';
@@ -52,10 +105,10 @@ export function shell(target: Element, { nav, page, tenant, tenants, user, label
         <div className="wordmark">
           <img src="/assets/unagi-logo.png" alt="UNAGI" />
         </div>
-        <div className="side-label">{portalTitle}</div>
-        <nav>
-          {nav.map(([key, icon, title]) => {
-            if (!['guests', 'appSettings'].includes(key)) return link(key, title, icon);
+
+        <nav aria-label={portalTitle}>
+          {nav.map(([key, title]) => {
+            if (!['guests', 'appSettings'].includes(key)) return link(key, title, true);
             const group =
               key === 'guests'
                 ? [
@@ -69,7 +122,7 @@ export function shell(target: Element, { nav, page, tenant, tenants, user, label
             return (
               <details key={key} className="nav-group" open={group.some(([k]) => page === k)}>
                 <summary className="nav-link">
-                  <span className="ico">{icon}</span>
+                  <NavIcon id={key} />
                   {title}
                 </summary>
                 <div>{group.map(([k, n]) => link(k, n))}</div>
@@ -92,12 +145,21 @@ export function shell(target: Element, { nav, page, tenant, tenants, user, label
               ))}
             </select>
           )}
-          <strong>{user.name}</strong>
-          {label(user.role)}
-          <br />
-          <button className="logout" data-action="logout">
-            Выйти из кабинета ↗
-          </button>
+          <div className="identity">
+            <span className="avatar">{(user.name || label(user.role)).slice(0, 1).toUpperCase()}</span>
+            <div>
+              <strong>{label(user.role)}</strong>
+              <span>{user.name}</span>
+            </div>
+            <button
+              className="logout"
+              data-action="logout"
+              title="Выйти из кабинета"
+              aria-label="Выйти из кабинета"
+            >
+              <LogOut size={18} />
+            </button>
+          </div>
         </div>
       </aside>
       <div className="main">
