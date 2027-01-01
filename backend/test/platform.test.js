@@ -213,9 +213,17 @@ test('guest directory merges contacts, syncs only new ones and protects settings
     const saved=await send(owner,'','POST',{name:'Test',definition});
     assert.equal(saved.statusCode,200,saved.body);
     const path='/'+saved.json().id;
+    const listed=async()=> {
+      const result=await app.inject({headers:owner,url:'/api/admin/unagi/push',remoteAddress:'192.0.2.18'});
+      assert.equal(result.statusCode,200,result.body);
+      return result.json().segments.find(s=>s.id===saved.json().id);
+    };
+    assert.deepEqual(await listed(),{id:saved.json().id,name:'Test',definition,revision:1});
     assert.equal((await send(platform,path,'PUT',{name:'Test2',definition,revision:1})).statusCode,200);
+    assert.equal((await listed()).name,'Test2');
     assert.equal((await send(owner,path+'?revision=1','DELETE')).statusCode,409);
     assert.equal((await send(owner,path+'?revision=2','DELETE')).statusCode,200);
+    assert.equal(await listed(),undefined);
   }finally{
     await db.query('DELETE FROM orders WHERE id IN ($1,$2)',[a,b]);
     await db.query("DELETE FROM iiko_guests WHERE tenant_id='unagi' AND phone_hash IN ($1,$2,$3)",[hash(phone),hash(p2),hash('+70000001236')]);

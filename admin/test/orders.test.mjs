@@ -13,7 +13,7 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:1218,height:909}});
   page.setDefaultTimeout(5000);
-  const errors=[],queries=[];
+  const errors=[],queries=[],segments=[];
   page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url()),path=url.pathname;
@@ -31,13 +31,18 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     if(path.endsWith('/reports'))json={summary:{},byDay:[{label:'2027-01-01',value:1}],byBrand:[],byBranch:[{label:'Точка',value:1}],byStatus:[],byPayment:[],byFulfillment:[],byHour:[],products:[],unavailable:[]};
     if(path.endsWith('/reports'))Object.assign(json,{from:'2027-01-01',to:'2027-01-03',summary:{orderValue:18644000,orders:126,average:154000,completed:100,cancelled:11,transferred:6},byFulfillment:[{label:'delivery',value:79},{label:'pickup',value:47}],hourlyValue:[{label:'12',value:250000},{label:'13',value:300000}]});
     if(path.endsWith('/published-menu/brand')||path.endsWith('/menu-preview/brand'))json={revision:1,publishedRevision:1,categories:[['a','Роллы']],products:[{id:'one',name:'Ролл',category:'a',priceMinor:path.includes('published-menu')?40000:45000,canAddToCart:true}]};
-    if(path.endsWith('/guest-segments'))json={segments:[],sync:null};
+    if(path.endsWith('/guest-segments')){
+      if(request.method()==='POST'){
+        const s={...request.postDataJSON(),id:'seg-'+(segments.length+1),revision:1};
+        segments.push(s);json={id:s.id};
+      }else json={segments,sync:null};
+    }
     if(path.endsWith('/guest-segments/search'))json={guests:[],count:0,registered:0,overall:0};
     if(path.endsWith('/guest-segments/sync/settings'))json={minutes:15,added:0};
     if(path.endsWith('/themes/brand'))json={data:{draft:{secondary:'#ffffff'},history:[]}};
     if(path.endsWith('/app-icons'))json={revision:2,rules:[],manual:[]};
     if(path.endsWith('/customer-auth'))json={telegramDirect:{},telegram:{},whatsapp:{}};
-    if(path.endsWith('/push'))json={jobs:[{kind:'marketing',title:'Тестовая рассылка',segment:'VIP',guests:2,total:3,received:2,reached:1,sent:3,clicked:1,opened:1,failed:0,skipped:0,expanded:true,due:'2027-01-01T10:00:00Z'}],enabled:true,segments:[{name:'VIP',id:'s',revision:4,definition:{match:'all',rules:[{field:'orders',op:'gte',value:5}]}}],kind:url.searchParams.get('kind')||'marketing',summary:{jobs:1,opened:1,received:2,sent:3,failed:0}};
+    if(path.endsWith('/push'))json={jobs:[{kind:'marketing',title:'Тестовая рассылка',segment:'VIP',guests:2,total:3,received:2,reached:1,sent:3,clicked:1,opened:1,failed:0,skipped:0,expanded:true,due:'2027-01-01T10:00:00Z'}],enabled:true,segments,kind:url.searchParams.get('kind')||'marketing',summary:{jobs:1,opened:1,received:2,sent:3,failed:0}};
     if(path.endsWith('/push/preview'))json=request.postDataJSON().definition?.rules[0]?.value===500?{matched:4,guests:0,devices:0}:{matched:8,guests:1,devices:2};
     if(path.endsWith('/order-import-status'))json=[{synced:'2027-01-01T10:00:00Z',warning:false}];
     if(path.endsWith('/delays'))json=[{id:order.id,number:14,branch:'Точка',attention:'Проверить возврат оплаты'}];
@@ -146,9 +151,20 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     }
     if(key==='push'){
       const reach=page.locator('.push-reach');
+      await page.getByRole('button',{name:'Мои сегменты',exact:true}).waitFor();
+      assert.equal(await page.locator('.push-target [name=metric]').count(),0);
+      assert.equal(await page.locator('#pushForm [type=submit]').isDisabled(),true);
+      await page.locator('.push-saved-list').getByRole('button',{name:'Мой новый сегмент'}).click();
       await reach.getByText('Гостей с подпиской').waitFor();
       assert.match(await reach.innerText(),/В сегменте\s*8/);
       if(process.env.UNAGI_UI_PREVIEWS&&role==='platform')await page.screenshot({path:process.env.UNAGI_UI_PREVIEWS+'/audience.png'});
+      await page.getByRole('button',{name:'Создать сегмент',exact:true}).click();
+      await page.locator('.push-target [name=segmentName]').fill('VIP');
+      await page.getByRole('button',{name:'Сохранить в «Мои сегменты»'}).click();
+      await page.getByText('Выбран сегмент «VIP»').waitFor();
+      await page.reload();
+      await page.locator('.push-saved-list').getByRole('button',{name:'VIP'}).click();
+      await page.getByRole('button',{name:'Изменить для рассылки'}).click();
       await page.locator('.push-target [name=value]').fill('500');
       await reach.getByText(/Нет доступных получателей/).waitFor();
       assert.equal(await page.locator('#pushForm [type=submit]').isDisabled(),true);
@@ -168,16 +184,16 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
       await page.locator('#pushForm [name=title]').fill('Проверка');
       assert.match(await page.locator('.notification-phone').innerText(),/Проверка/);
       await page.locator('#pushForm [name=body]').fill('Фото в сообщении');
-      await page.locator('.push-target [name=audience]').selectOption('seg:s');
+      await page.locator('.push-saved-list').getByRole('button',{name:'VIP'}).click();
       await page.locator('#pushForm input[type=file]').setInputFiles({name:'roll.png',mimeType:'image/png',buffer:await readFile(new URL('../../backend/public/unagi-roll.png',import.meta.url))});
       await page.locator('.push-picture').waitFor();
       const check=page.waitForRequest('**/push/preview');
       const sent=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/push'));
       page.once('dialog',d=>d.accept());
       await page.locator('#pushForm [type=submit]').click();
-      assert.equal((await check).postDataJSON().revision,4);
+      assert.equal((await check).postDataJSON().revision,1);
       const message=(await sent).postDataJSON();
-      assert.equal(message.segmentId,'s');assert.equal(message.audience,'segment');
+      assert.equal(message.segmentId,'seg-2');assert.equal(message.audience,'segment');
       assert.match(message.image,/^data:image\/jpeg/);
       assert.match(await page.locator('.push-stats').innerText(),/50/);
     }
@@ -186,6 +202,11 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
       assert.equal(await page.locator('#guest-rules [name=value]').inputValue(),'3');
       await page.locator('#guest-rules [name=metric]').selectOption('registered');
       assert.equal(await page.locator('#guest-rules select[name=value]').inputValue(),'true');
+      await page.locator('#guest-search [name=name]').fill('Мой новый сегмент');
+      await page.getByRole('button',{name:'Сохранить и подготовить рассылку'}).click();
+      await page.getByText('Выбран сегмент «Мой новый сегмент»').waitFor();
+      assert.equal(await page.locator('.push-saved-list button[aria-pressed=true]').innerText(),'Мой новый сегмент');
+      assert.equal(await page.locator('#pushForm [name=title]').inputValue(),'');
     }
     if(key==='appSettings'){
       await page.locator('#add-segment').click();

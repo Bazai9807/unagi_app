@@ -17,6 +17,9 @@ export interface Definition {
   match: string;
   rules: Rule[];
 }
+export function fingerprint(d: Definition) {
+  return JSON.stringify([d.match, d.rules.map((r) => [r.field, r.op, r.value])]);
+}
 export interface Segment {
   id: string;
   name: string;
@@ -46,6 +49,7 @@ interface Query {
   sort?: string;
   registered?: string;
   saved?: string;
+  draftName?: string;
   page?: number;
   definition?: Definition;
   segmentView?: boolean;
@@ -61,6 +65,7 @@ interface GuestProps extends Context {
   sync?: { last_run: string };
   record: (q: Query) => void;
   reload: (id?: string) => Promise<void>;
+  compose: (id: string) => void;
   remove: (s: Segment) => void;
   open: (g: Guest) => Promise<void>;
   importCsv: () => void;
@@ -220,7 +225,7 @@ export function Guests(c: GuestProps) {
   const { user, builder, segments, sync, view, selected, api, path, toast, orderDate, rub } = c;
   const saved = segments.find((x) => x.id === selected);
   const [initial, setInitial] = useState({
-    name: saved?.name || '',
+    name: view?.draftName ?? saved?.name ?? '',
     definition: view?.definition || saved?.definition,
     revision: 0,
   });
@@ -268,12 +273,13 @@ export function Guests(c: GuestProps) {
       sort: String(params.get('sort')),
       registered: builder ? undefined : String(params.get('registered') || ''),
       definition: builder ? definition(f) : undefined,
+      draftName: builder ? String(params.get('name') || '') : undefined,
     };
+    c.record({ ...q, saved: initial.revision ? '' : selected });
     const request = ++serial.current;
     try {
       const data = await api<Page>(path + '/search', { method: 'POST', body: q });
       if (!f.isConnected || request !== serial.current) return;
-      c.record({ ...q, saved: initial.revision ? '' : selected });
       setResult(data);
       selectGuest(undefined);
       history(null);
@@ -304,7 +310,7 @@ export function Guests(c: GuestProps) {
     setInitial({ ...entry, revision: initial.revision + 1 });
   }
   const editing = initial.revision ? undefined : saved;
-  async function save() {
+  async function save(compose = false) {
     const f = form.current;
     if (!f?.reportValidity() || saving) return;
     const input = f.querySelector<HTMLInputElement>('[name=name]')!,
@@ -315,6 +321,14 @@ export function Guests(c: GuestProps) {
       return toast('Введите название сегмента');
     }
     if (!rules) return toast('Добавьте хотя бы одно условие');
+    if (compose && new FormData(f).get('number'))
+      return toast('Поиск по телефону не входит в условия. Очистите номер для подготовки рассылки.');
+    if (compose && editing) {
+      if (editing.name !== name || fingerprint(editing.definition) !== fingerprint(rules)) {
+        return toast('Сначала сохраните изменения сегмента.');
+      }
+      return c.compose(editing.id);
+    }
     setSaving(true);
     try {
       const entry = await api<Segment>(editing ? path + '/' + editing.id : path, {
@@ -322,6 +336,8 @@ export function Guests(c: GuestProps) {
         body: { name, definition: rules, revision: editing?.revision },
       });
       if (f.isConnected) {
+        c.record({ saved: entry.id, segmentView: true });
+        if (compose) return c.compose(entry.id);
         await c.reload(entry.id);
         toast('Сегмент сохранён');
       }
@@ -332,7 +348,7 @@ export function Guests(c: GuestProps) {
     }
   }
   const info = builder
-    ? 'Объединяйте условия и проверяйте состав сегмента перед сохранением. Список обновляется при каждом открытии.'
+    ? 'Сохраните сегмент, чтобы он появился в «Уведомлениях». Подготовка рассылки не отправляет сообщения.'
     : 'Профили приложения, гости из заказов iiko и импорта CSV. Совпадающие номера объединены.' +
       (sync?.last_run ? ' Последняя синхронизация ' + orderDate(sync.last_run) + ' МСК.' : '');
   const pages = Math.ceil((result?.count || 0) / 20);
@@ -366,7 +382,11 @@ export function Guests(c: GuestProps) {
             void search();
           }}
           onChange={(e) => {
-            if (builder && (e.target.name === 'match' || e.target.closest('#guest-rules'))) schedule();
+            if (
+              builder &&
+              (e.target.name === 'name' || e.target.name === 'match' || e.target.closest('#guest-rules'))
+            )
+              schedule();
             const el = e.target;
             if (!(el instanceof HTMLSelectElement)) return;
             if (el.name === 'saved') c.reload(el.value).catch(report);
@@ -376,6 +396,7 @@ export function Guests(c: GuestProps) {
           {builder && (
             <>
               <div className="guest-tabs">
+                <small>Шаблоны</small>
                 {templates.map(([name, rule]) => (
                   <button
                     type="button"
@@ -455,14 +476,12 @@ export function Guests(c: GuestProps) {
                 >
                   + Условие
                 </button>
-                <button type="button" className="btn primary" disabled={saving} onClick={save}>
+                <button type="button" className="btn primary" disabled={saving} onClick={() => save()}>
                   {editing ? 'Сохранить изменения' : 'Сохранить сегмент'}
                 </button>
-                {editing && (
-                  <Action action="nav" data-page="push" data-segment={editing.id}>
-                    Рассылка по сохранённому сегменту
-                  </Action>
-                )}
+                <button type="button" className="btn" disabled={saving} onClick={() => save(true)}>
+                  {editing ? 'Подготовить рассылку' : 'Сохранить и подготовить рассылку'}
+                </button>
               </div>
               <p className="dim">
                 Суммы и даты учитывают завершённые заказы. Время московское. Условия по блюду, точке, бренду и

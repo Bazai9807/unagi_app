@@ -133,7 +133,8 @@
             appSettings:[endpoint('app-icons'),UnagiAdmin.icons],
             guestSync:[endpoint('guest-segments/sync/settings'),UnagiAdmin.sync]
           }[page];
-          return draw(target,{...ctx,path,segmentId,data:await api(path)});
+          return draw(target,{...ctx,path,segmentId,data:await api(path),
+            segmentPath:endpoint('guest-segments'),draft:guestViews.segments});
         }
         case 'loyalty':return business(await api(endpoint('promo')));
         case 'guests':case 'segments':return await guestPage(target,undefined,guestViews[page]);
@@ -655,6 +656,7 @@
     if(!target.isConnected||seq!==guestRequest)return;
     const reload=id=>guestPage(target,id);
     UnagiAdmin.guests(target,{...context(),selected,builder,view,path,segments,sync,reload,open:openGuest,
+      compose:id=>{if(target.isConnected){page='push';return loadPage(id);}},
       record:q=>{guestViews[page]=q;remember();},
       importCsv:()=>importGuests(path,()=>reload()),
       remove:saved=>dialog('Удалить сегмент?', '<p>«'+esc(saved.name)+'» исчезнет из списка. Все гости останутся в базе.</p>','Удалить',async()=>{
