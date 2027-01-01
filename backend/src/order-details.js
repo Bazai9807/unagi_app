@@ -38,6 +38,8 @@ export function refreshDetails(data,order,key){
   if(address)next.address=address;
   if(Number.isInteger(cutlery))next.cutlery=cutlery;
   const patch={};
+  const assigned=order.courierInfo?.courier?.id?.toLowerCase()||null;
+  if(assigned!==(data.assignedCourierId??null))patch.assignedCourierId=assigned;
   const contact=courierContact(order,data.fulfillment,key,data.courierContact);
   if(contact!==(data.courierContact??null))patch.courierContact=contact;
   if(JSON.stringify(prior)!==JSON.stringify(next))patch.guestDetails=seal(next,key);

@@ -27,14 +27,27 @@ const active="o.status NOT IN ('cancelled','rejected','delivered','closed')";
 async function snapshot(db,c,key){
   const found=await rows(db,selection+` AND o.tenant_id=$1 AND o.customer_id=$2 AND
     (${active} OR o.updated_at>now()-interval '6 hours') ORDER BY (${active}) DESC,o.created_at DESC LIMIT 10`,[c.tenant_id,c.customer_id]);
+  const ahead=new Map();
+  for(const r of found){
+    if(r.status!=='delivering'||!r.data.assignedCourierId||summary(r).stale)continue;
+    const stops=await rows(db,`SELECT o.id,c.route,o.data->>'checkedAt' AS checked
+      FROM courier_accounts c JOIN orders o ON o.tenant_id=c.tenant_id AND o.branch_id=c.branch_id
+      AND o.data->>'assignedCourierId'=c.iiko_id AND o.data->>'fulfillment'='delivery'
+      WHERE c.tenant_id=$1 AND c.branch_id=$2 AND c.iiko_id=$3 AND c.active AND c.started_at IS NOT NULL
+      AND c.session_until>now() AND c.last_seen>now()-interval '2 minutes' AND o.mode='live' AND o.status='delivering'`,[r.tenant_id,r.branch_id,r.data.assignedCourierId]);
+    const route=stops[0]?.route||[];
+    if(stops.some(x=>x.id===r.id)&&route.includes(r.id)&&stops.every(x=>route.includes(x.id)&&Math.abs(Date.now()-Number(x.checked))<90000)){
+      ahead.set(r.id,stops.filter(x=>route.indexOf(x.id)<route.indexOf(r.id)).length);
+    }
+  }
   const orders=found.map(r=>{
     const item=summary(r);
     if(!item.active)return {...item,phone:''};
     const courierPhone=item.mode==='delivery'&&item.status==='delivering'&&!item.stale&&r.data.courierContact
       ?unseal(r.data.courierContact,key).number:'';
-    return {...item,phone:'',courierPhone,address:orderDetails(r.data,key).address,total:r.total,method:r.data.methodName};
+    return {...item,stopsAhead:ahead.get(r.id),phone:'',courierPhone,address:orderDetails(r.data,key).address,total:r.total,method:r.data.methodName};
   });
-  return {orders,version:found.map(r=>r.id+':'+r.revision).join(',')};
+  return {orders,version:found.map(r=>r.id+':'+r.revision+(ahead.has(r.id)?':'+ahead.get(r.id):'')).join(',')};
 }
 export function registerTracking(app,db,config,apply){
   app.get('/api/public/:tenant/orders/active',{preHandler:app.customer},async(req,reply)=>{

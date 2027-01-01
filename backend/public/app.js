@@ -49,8 +49,8 @@
   function forgetViews(){
     try{sessionStorage.removeItem(viewKey());sessionStorage.removeItem(viewKey()+'.controls');}catch{}
   }
-  const nav=[['overview','Обзор'],['orders','Заказы'],['reports','Аналитика'],['brands','Бренды и точки'],['legalEntity','Продавцы'],['catalog','Меню'],['guests','Гости'],['segments','Сегментация'],['push','Уведомления'],['loyalty','Лояльность'],['appSettings','Настройки'],['appearance','Оформление'],['team','Сотрудники'],['billing','Тариф и счета'],['integrations','Интеграции'],['audit','Журнал действий'],['security','Безопасность'],['deletionRequests','Удаление аккаунтов'],['tenants','Бизнесы'],['invitations','Приглашения'],['guestSync','Синхронизация'],['mail','Письма']];
-  function allowed(key){if(['tenants','mail','invitations','guestSync'].includes(key))return user.role==='platform';if(key==='integrations')return ['platform','owner'].includes(user.role);if(['team','billing','guests','segments'].includes(key))return ['platform','owner'].includes(user.role);if(['reports'].includes(key))return ['platform','owner','manager','analyst'].includes(user.role);if(['appSettings','audit','billing','push','loyalty','appearance','brands','legalEntity','deletionRequests'].includes(key))return ['platform','owner','manager'].includes(user.role);return true;}
+  const nav=[['overview','Обзор'],['orders','Заказы'],['reports','Аналитика'],['brands','Бренды и точки'],['legalEntity','Продавцы'],['catalog','Меню'],['guests','Гости'],['segments','Сегментация'],['push','Уведомления'],['loyalty','Лояльность'],['appSettings','Настройки'],['appearance','Оформление'],['couriers','Курьеры'],['team','Сотрудники'],['billing','Тариф и счета'],['integrations','Интеграции'],['audit','Журнал действий'],['security','Безопасность'],['deletionRequests','Удаление аккаунтов'],['tenants','Бизнесы'],['invitations','Приглашения'],['guestSync','Синхронизация'],['mail','Письма']];
+  function allowed(key){if(['tenants','mail','invitations','guestSync'].includes(key))return user.role==='platform';if(key==='integrations')return ['platform','owner'].includes(user.role);if(['couriers','team','billing','guests','segments'].includes(key))return ['platform','owner'].includes(user.role);if(['reports'].includes(key))return ['platform','owner','manager','analyst'].includes(user.role);if(['appSettings','audit','billing','push','loyalty','appearance','brands','legalEntity','deletionRequests'].includes(key))return ['platform','owner','manager'].includes(user.role);return true;}
   function toast(message){$('#toast').textContent=message;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),4000);}
   async function api(path,options={}){
     const headers={...(options.body?{'content-type':'application/json'}:{}),...(user?{'x-csrf-token':user.csrf}:{}),...options.headers};
@@ -140,6 +140,19 @@
         case 'guests':case 'segments':return await guestPage(target,undefined,guestViews[page]);
         case 'appearance':return await appearance(target);
         case 'reports':return UnagiAdmin.reports(target,{...ctx,rub:orderMoney,...await reportPair()});
+        case 'couriers':{
+          const accounts=await api(endpoint('couriers'));
+          if(!target.isConnected)return;
+          const branchName=id=>overview.branches.find(x=>x.id===id)?.data.name||'Недоступна';
+          target.innerHTML=heading('Курьеры','Назначайте доставки в iiko Front. Здесь показаны последние импортированные данные.',button('Обновить','courier-refresh')+button('Добавить курьера','courier-new','',true))+
+            panel('На смене · '+accounts.filter(c=>c.started_at).length,accounts.length?table(['Курьер','Точка','Доступ','Смена','Заказы','Доставлено из заказов за 7 дней','Последняя связь','Действия'],accounts.map(c=>{
+              const attr='data-id="'+esc(c.id)+'"';
+              return [esc(c.name)+'<br><small>'+esc(c.iiko_id)+'</small>',esc(branchName(c.branch_id)),!c.active?'Отключён':c.linked?'Подключён':'Нет сеанса',
+                c.started_at?esc(new Date(c.started_at).toLocaleString('ru-RU')):'Вне смены',esc(c.jobs),esc(c.completed),c.last_seen?esc(new Date(c.last_seen).toLocaleString('ru-RU')):'—',
+                button('Новый код','courier-issue',attr)+(c.active?button('Отключить','courier-disable',attr):'')+(c.started_at&&!c.jobs?button('Закрыть смену','courier-close',attr):'')];
+            })):notice('Курьеров пока нет','Добавьте сотрудника и передайте ему одноразовый код.'));
+          return;
+        }
         case 'team':return business(await api(endpoint('users')));
         case 'billing':{
           const [rows,plans]=await Promise.all([api(endpoint('invoices')),api(endpoint('tariff'))]);
@@ -742,6 +755,26 @@
     }
     else if(a==='new-invitation')dialog('Пригласить владельца',field('email','Почта владельца','','email','required')+field('days','Срок действия, дней',7,'number','required min="1" max="30"'),'Создать ссылку',async f=>{const b=formData(f);const r=await api('/platform/invitations',{method:'POST',body:{email:b.email,days:Number(b.days)}});await loadPage();dialog('Приглашение создано',notice('Сохраните ссылку','Она даёт право создать кабинет владельца и больше не будет показана.')+field('url','Ссылка для клиента',r.url,'text','readonly'));});
     else if(a==='revoke-invitation'){if(!await UnagiAdmin.confirmAction('Отозвать приглашение?','Ссылка перестанет действовать.','Отозвать',true))return;await api('/platform/invitations/'+b.dataset.id+'/revoke',{method:'POST'});await loadPage();}
+    else if(a==='courier-refresh')await loadPage();
+    else if(a==='courier-new'||['courier-disable','courier-issue','courier-close'].includes(a)){
+      const businessId=tenant;
+      const save=async(path,body)=>{
+        if(tenant!==businessId)return;
+        const result=await api(endpoint(path),{method:'POST',body});
+        if(tenant!==businessId)return;
+        close();await loadPage();
+        if(result.code&&tenant===businessId)dialog('Одноразовый код',notice(result.code,'Передайте лично курьеру. Код действует 15 минут и показывается один раз.'));
+      };
+      if(a==='courier-new'){
+        const points=overview.branches.filter(x=>x.data.active).map(x=>[x.id,x.data.name]);
+        if(!points.length)return toast('Сначала включите точку');
+        dialog('Новый курьер',field('name','Имя','','text','required maxlength="100"')+select('branch','Точка',points[0][0],points)+field('iiko','UUID курьера в iiko','','text','required maxlength="36"'),'Получить код',f=>save('couriers',formData(f)));
+      }else{
+        const action=a.slice(8);
+        const title={issue:'Выдать новый код и завершить старый сеанс?',disable:'Отключить доступ курьера?',close:'Закрыть смену?'}[action];
+        if(await UnagiAdmin.confirmAction(title,action==='issue'?'Доступ будет включён.':'Назначения в iiko не изменятся.','Подтвердить'))await save('couriers/'+encodeURIComponent(b.dataset.id),{action});
+      }
+    }
     else if(a==='new-user')dialog('Новый сотрудник',`<div class="form-grid">${field('name','Имя','','text','required')}${field('email','Почта','','email','required')}${select('role','Роль','operator',(user.role==='platform'?['owner','manager','operator','analyst']:['manager','operator','analyst']).map(k=>[k,label(k)]))}${field('password','Начальный пароль — от 14 символов','','password','required minlength="14" autocomplete="new-password"')}</div>`,'Создать',async f=>{await api(endpoint('users'),{method:'POST',body:formData(f)});close();await loadPage();});
     else if(a==='staff-role'){
       const id=b.dataset.id;

@@ -1,0 +1,121 @@
+import {z} from 'zod';
+import {one,rows,record} from './db.js';
+import {hash,id,token,need,unseal} from './security.js';
+import {audit} from './audit.js';
+import {throttle} from './auth.js';
+import {orderDetails} from './order-details.js';
+
+const assigned = `o.tenant_id=c.tenant_id AND o.branch_id=c.branch_id
+ AND o.data->>'assignedCourierId'=c.iiko_id AND o.mode='live'
+ AND o.data->>'fulfillment'='delivery' AND o.status IN ('accepted','preparing','ready','delivering')`;
+const freshOrder=o=>Number.isFinite(o.data.checkedAt)&&Math.abs(Date.now()-o.data.checkedAt)<90000;
+const admin='/api/admin/:tenant/couriers';
+const scope=(app,req)=>app.scope(req,['owner']);
+
+async function issue(tx,account){
+  const code=token().slice(0,16);
+  await tx.query(`UPDATE courier_accounts SET active=true,route=DEFAULT,activation_hash=$2,
+    activation_until=now()+interval '15 minutes',session_hash=NULL,session_until=NULL WHERE id=$1`,[account,hash(code)]);
+  return {id:account,code};
+}
+
+export function registerCouriers(app,db,config){
+  app.get(admin,async req=>{
+    const tenant=await scope(app,req);
+    return rows(db,`SELECT c.id,c.name,c.branch_id,c.iiko_id,c.active,c.started_at,c.last_seen,
+      c.session_until>now() AS linked,
+      (SELECT count(*)::int FROM orders o WHERE o.tenant_id=c.tenant_id AND o.branch_id=c.branch_id
+        AND o.mode='live' AND o.data->>'fulfillment'='delivery' AND o.data->>'assignedCourierId'=c.iiko_id
+        AND o.created_at>=now()-interval '7 days' AND o.status IN ('delivered','closed')) AS completed,
+      (SELECT count(*)::int FROM orders o WHERE ${assigned}) AS jobs
+      FROM courier_accounts c WHERE c.tenant_id=$1 ORDER BY c.name`,[tenant]);
+  });
+  app.post(admin,async req=>{
+    const tenant=await scope(app,req);
+    const b=z.object({name:z.string().trim().min(1).max(100),branch:z.string().min(1),
+      iiko:z.string().trim().uuid().toLowerCase()}).strict().parse(req.body);
+    return db.transaction(async tx=>{
+      const branch=await record(tx,tenant,'branch',b.branch);
+      need(branch?.data.active,400,'Выберите действующую точку');
+      const account=id();
+      need(await one(tx,`INSERT INTO courier_accounts(id,tenant_id,branch_id,name,iiko_id)
+        VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING id`,
+        [account,tenant,b.branch,b.name,b.iiko]),409,'Этот курьер уже зарегистрирован');
+      await audit(tx,tenant,req.user.id,'courier.create',account,{branch:b.branch});
+      return issue(tx,account);
+    });
+  });
+  app.post(admin+'/:id',async req=>{
+    const tenant=await scope(app,req);
+    const {action}=z.object({action:z.enum(['disable','issue','close'])}).parse(req.body);
+    return db.transaction(async tx=>{
+      const c=await one(tx,'SELECT * FROM courier_accounts WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[tenant,req.params.id]);
+      need(c,404,'Курьер не найден');
+      await audit(tx,tenant,req.user.id,'courier.'+action,c.id);
+      if(action==='issue')return issue(tx,c.id);
+      if(action==='close')await closeShift(tx,c);
+      else await tx.query('UPDATE courier_accounts SET active=false,route=DEFAULT,session_hash=NULL,activation_hash=NULL,session_until=NULL WHERE id=$1',[c.id]);
+      return {ok:true};
+    });
+  });
+  app.post('/api/courier/activate',async req=>{
+    await throttle(db,'courier:'+hash(req.ip),20);
+    const code=z.string().trim().regex(/^[a-f0-9]{16}$/i).parse(req.body?.code);
+    const bearer=token();
+    const c=await one(db,`UPDATE courier_accounts SET activation_hash=NULL,activation_until=NULL,
+      session_hash=$2,session_until=now()+interval '30 days'
+      WHERE activation_hash=$1 AND activation_until>now() AND active AND EXISTS (
+      SELECT 1 FROM records r WHERE r.tenant_id=courier_accounts.tenant_id AND r.kind='branch'
+      AND r.id=courier_accounts.branch_id AND r.data->>'active'='true') RETURNING id`,[hash(code.toLowerCase()),hash(bearer)]);
+    need(c,401,'Неверный или просроченный код');
+    return {token:bearer};
+  });
+  app.post('/api/courier/shift',async req=>{
+    const {action}=z.object({action:z.enum(['read','start','close','logout','route'])}).parse(req.body);
+    const bearer=req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+    need(bearer,401,'Войдите снова');
+    return db.transaction(async tx=>{
+      const c=await one(tx,`SELECT * FROM courier_accounts WHERE session_hash=$1 AND active AND session_until>now() FOR UPDATE`,[hash(bearer)]);
+      need(c,401,'Войдите снова');
+      if(action==='logout'){
+        await tx.query('UPDATE courier_accounts SET route=DEFAULT,session_hash=NULL,session_until=NULL WHERE id=$1',[c.id]);
+        return {ok:true};
+      }
+      const branch=await record(tx,c.tenant_id,'branch',c.branch_id);
+      need(branch?.data.active,403,'Точка отключена');
+      if(action==='start'&&!c.started_at){
+        c.started_at=(await one(tx,'UPDATE courier_accounts SET started_at=now() WHERE id=$1 RETURNING started_at',[c.id])).started_at;
+        await audit(tx,c.tenant_id,c.id,'courier.start',c.id);
+      }
+      if(action==='close'&&c.started_at){
+        await closeShift(tx,c);c.started_at=null;
+        await audit(tx,c.tenant_id,c.id,'courier.close',c.id);
+      }
+      await tx.query("UPDATE courier_accounts SET last_seen=now() WHERE id=$1 AND (last_seen IS NULL OR last_seen<now()-interval '1 minute')",[c.id]);
+      const jobs=c.started_at?await rows(tx,`SELECT o.* FROM orders o JOIN courier_accounts c ON ${assigned}
+        WHERE c.id=$1 ORDER BY o.data->>'promisedAt',o.created_at`,[c.id]):[];
+      if(action==='route'){
+        const route=z.array(z.string().min(1).max(128)).min(1).max(50).parse(req.body.route);
+        need(route.length===jobs.length&&new Set(route).size===route.length&&jobs.every(o=>route.includes(o.id)&&o.status==='delivering'&&freshOrder(o)),409,'Проверьте назначения и статусы в iiko');
+        await tx.query('UPDATE courier_accounts SET route=$2::jsonb WHERE id=$1',[c.id,JSON.stringify(route)]);
+        c.route=route;
+        await audit(tx,c.tenant_id,c.id,'courier.route',c.id,{stops:route.length});
+      }
+      const rank=o=>c.route.includes(o.id)?c.route.indexOf(o.id):Infinity;
+      jobs.sort((a,b)=>rank(a)-rank(b));
+      return {name:c.name,branch:branch.data.name,start:c.started_at,jobs:jobs.map(o=>{
+        const d=o.data, fresh=freshOrder(o);
+        const guest=fresh?orderDetails(d,config.key):{};
+        const staff=fresh&&d.staffDetails?unseal(d.staffDetails,config.key):{};
+        return {id:o.id,number:String(d.number??o.id.slice(0,8)),status:o.status,due:d.promisedAt??null,
+          checked:d.checkedAt??null,fresh,totalMinor:o.total,paid:o.payment_status==='paid',
+          address:guest.address||'',phone:guest.phone||'',comment:staff.deliveryComment||''};
+      })};
+    });
+  });
+}
+
+async function closeShift(tx,c){
+  need(!await one(tx,`SELECT 1 FROM orders o JOIN courier_accounts c ON ${assigned} WHERE c.id=$1 LIMIT 1`,[c.id]),409,'Остались назначения в iiko Front');
+  await tx.query('UPDATE courier_accounts SET started_at=NULL,route=DEFAULT WHERE id=$1',[c.id]);
+}

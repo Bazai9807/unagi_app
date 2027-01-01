@@ -241,6 +241,10 @@ class TrackingBar extends StatelessWidget {
           ? 'Статус уточняется'
           : pickup && o['status'] == 'ready'
           ? 'Готов к выдаче'
+          : o['status'] == 'delivering' && o['stopsAhead'] is int
+          ? (o['stopsAhead'] == 0
+                ? 'В пути · вы следующие'
+                : 'В пути · доставок перед вами: ${o['stopsAhead']}')
           : states[o['status']] ?? 'Уточняем';
       final canCall =
           o['mode'] == 'delivery' &&

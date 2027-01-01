@@ -13,7 +13,7 @@ export function registerStaff(app, db) {
       `SELECT a.id,a.actor,a.action,a.target,a.created_at,u.name AS actor_name,a.details->'changes' AS changes
       FROM audit a JOIN users u ON u.id=a.actor
       WHERE a.tenant_id=$1 AND u.tenant_id=$1 AND (
-        a.action ~ '^(accountDeletion|order|theme|brand|branch|paymentMethod|promo|user|auth)[.]'
+        a.action ~ '^(accountDeletion|courier|order|theme|brand|branch|paymentMethod|promo|user|auth)[.]'
         OR a.action IN ('icons.changed','icons.artwork','menu.snapshot','menu.parents.updated','menu.published',
           'menu.cover.renamed','menu.cover.uploaded','menu.cover.removed','menu.video.uploaded','menu.video.removed','customer-auth.update')
         OR ($2::boolean AND a.action IN ('integration.credentials','integration.iiko.read-check'))

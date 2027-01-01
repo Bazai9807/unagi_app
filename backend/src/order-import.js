@@ -25,7 +25,7 @@ export function importedOrder(info,branch,brand,key,start){
   return {id:info.id,created:new Date(created).toISOString(),status:kitchenStatus(o,mode),total,
     paymentStatus:minor(o.processedPaymentsSum)>=total&&total>0?'paid':'unpaid',
     data:{source:'iiko-import',...cancelledItems(o),phoneHash,organizationId:info.organizationId,terminalGroupId:o.terminalGroupId,
-      courierContact:courierContact(o,mode,key),
+      assignedCourierId:o.courierInfo?.courier?.id?.toLowerCase()||null,courierContact:courierContact(o,mode,key),
       cancellationReason:o.status==='Cancelled'?(o.cancelInfo?.cause?.name||null):null,
       brandName:brand.data.name,branchName:branch.data.name,number:o.number,fulfillment:mode,methodName:methods.join(', ')||'Не указан',
       lines,delivery:0,refunded:0,confirmed:!!o.whenConfirmed||!!o.whenPrinted,promisedAt,

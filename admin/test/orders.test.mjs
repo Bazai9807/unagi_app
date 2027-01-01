@@ -38,7 +38,8 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     let json=[];
     if(path==='/api/auth/me')json={id:'u',tenantId:'demo',role,name:'Тест',csrf:'test'};
     if(path==='/api/platform/tenants')json=[{id:'demo',name:'Тест'}];
-    if(path.endsWith('/overview'))json={integrations:[],brands:[{id:'brand',data:{name:'Бренд',active:true}}],branches:[{id:'point',data:{name:'Точка',brandId:'brand',modes:{}}}],capabilities:{orders:'live'}};
+    if(path.endsWith('/couriers'))json=route.request().method()==='POST'?{code:'abc1234567890123'}:[{id:'a',name:'Курьер Иван',branch_id:'point',active:true,jobs:2}];
+    if(path.endsWith('/overview'))json={integrations:[],brands:[{id:'brand',data:{name:'Бренд',active:true}}],branches:[{id:'point',data:{name:'Точка',active:true,brandId:'brand',modes:{}}}],capabilities:{orders:'live'}};
     if(path.endsWith('/reports'))json={summary:{},byDay:[{label:'2027-01-01',value:1}],byBrand:[],byBranch:[{label:'Точка',value:1}],byStatus:[],byPayment:[],byFulfillment:[],byHour:[],products:[],unavailable:[]};
     if(path.endsWith('/reports'))Object.assign(json,{from:'2027-01-01',to:'2027-01-03',summary:{orderValue:18644000,orders:126,average:154000,completed:100,cancelled:11,transferred:6},byFulfillment:[{label:'delivery',value:79},{label:'pickup',value:47}],hourlyValue:[{label:'12',value:250000},{label:'13',value:300000}]});
     if(path.endsWith('/published-menu/brand')||path.endsWith('/menu-preview/brand'))json={revision:1,publishedRevision:1,categories:[['a','Роллы']],products:[{id:'one',name:'Ролл',category:'a',priceMinor:path.includes('published-menu')?40000:45000,canAddToCart:true}]};
@@ -57,7 +58,7 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     if(path.endsWith('/push'))json={hours:Number(url.searchParams.get('hours')||24),jobs:[{kind:'marketing',id:'promo',purchases,indirect,title:'Тестовая рассылка',segment:'VIP',guests:2,total:3,received:2,reached:1,sent:3,clicked:1,opened:1,failed:0,skipped:0,expanded:true,due:'2027-01-01T10:00:00Z'}],enabled:true,segments,kind:url.searchParams.get('kind')||'marketing',summary:{purchases,indirect,jobs:1,opened:1,received:2,sent:3,failed:0}};
     if(path.endsWith('/push/preview'))json=request.postDataJSON().definition?.rules[0]?.value===500?{matched:4,guests:0,devices:0}:{matched:8,guests:1,devices:2};
     if(path.endsWith('/order-import-status'))json=[{synced:'2027-01-01T10:00:00Z',warning:false}];
-    if(path.endsWith('/branch'))json=[{id:'point',revision:3,data:{name:'Точка',brandId:'brand',modes:{}}}];
+    if(path.endsWith('/branch'))json=[{id:'point',revision:3,data:{name:'Точка',active:true,brandId:'brand',modes:{}}}];
     if(path.endsWith('/branch/point')&&request.method()==='PUT'){
       updates.push(request.postDataJSON());
       if(updates.length===1)return route.fulfill({status:400,json:{message:'Проверьте название'}});
@@ -195,6 +196,15 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     }
     if(process.env.UNAGI_UI_PREVIEWS&&role==='platform')await page.screenshot({path:process.env.UNAGI_UI_PREVIEWS+'/'+key+'.png'});
 
+    if(key==='couriers'){
+      await page.getByText('Курьер Иван').first().waitFor();
+      await page.locator('[data-action=courier-new]').click();
+      await page.locator('#dialog-form [name=name]').fill('Анна');
+      await page.locator('#dialog-form [name=iiko]').fill('6a27dd4b-f648-4ac2-8e0d-d78e6a675e77');
+      await page.getByText('Получить код',{exact:true}).click();
+      await page.getByText('abc1234567890123',{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+    }
     if(key==='brands'){
       const form=page.locator('#dialog-form'),name=form.locator('input[name=name]');
       const create=page.locator('[data-action=create][data-kind=branch]');

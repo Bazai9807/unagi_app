@@ -1,10 +1,27 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:unagi_pilot/courier/shift.dart';
 import 'package:unagi_pilot/main_courier.dart' as app;
 
 void main() {
+  testWidgets('device login is separate from local demo', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({});
+    await t.pumpWidget(
+      app.Courier(await SharedPreferences.getInstance(), accountFirst: true),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Подключить устройство'), findsOneWidget);
+    await t.tap(find.text('Войти'));
+    await t.pumpAndSettle();
+    expect(find.text('Код состоит из 16 символов.'), findsOneWidget);
+    await t.tap(find.text('Открыть демо'));
+    await t.pumpAndSettle();
+    expect(find.text('Открыть смену'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
   late Data s;
   void act(String op, {bool desk = false, int id = 1842, int value = 0}) =>
       change(s, op, dispatcher: desk, id: id, value: value, note: 'Нет ответа');

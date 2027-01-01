@@ -7,18 +7,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'shared/app_style.dart';
 import 'courier/shift.dart';
+import 'courier/account.dart';
 
 const server = String.fromEnvironment('PILOT_URL');
 const key = 'unagi.courier.pilot.1';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
-  runApp(Courier(prefs));
+  runApp(Courier(prefs, accountFirst: server.isEmpty));
 }
 
 class Courier extends StatefulWidget {
   final SharedPreferences prefs;
-  const Courier(this.prefs, {super.key});
+  final bool accountFirst;
+  const Courier(this.prefs, {super.key, this.accountFirst = false});
   @override
   State<Courier> createState() => _Courier();
 }
@@ -151,6 +153,8 @@ class _Courier extends State<Courier> {
         ),
       ),
     ),
+    initialRoute: widget.accountFirst ? '/account' : '/',
+    routes: {'/account': (_) => const CourierAccount()},
     home: Builder(builder: screen),
   );
   Widget title(String t) => Text(
@@ -370,8 +374,14 @@ class _Courier extends State<Courier> {
           leading: detail == null
               ? null
               : BackButton(onPressed: () => setState(() => selected = 0)),
-          title: title('UNAGI  /  Курьер'),
+          title: title('UNAGI Курьер'),
           actions: [
+            if (server.isEmpty)
+              IconButton(
+                tooltip: 'Моя смена',
+                onPressed: () => Navigator.pushNamed(c, '/account'),
+                icon: const Icon(Icons.badge_outlined),
+              ),
             IconButton(
               onPressed: () {
                 setState(() => night = !night);
