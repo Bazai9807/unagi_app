@@ -121,3 +121,4 @@
 .guest-order-block:first-of-type dd:first-of-type{color:#422b1f}
 .guest-order p.dim{overflow-wrap:anywhere}
 @media(max-width:500px){.guest-order-block dl>div{grid-template-columns:1fr;gap:2px}.guest-order-block dt{font-size:11px}}
+.main:has(#content > #order-filters){background:#fff}
