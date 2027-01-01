@@ -19,7 +19,7 @@
 
 ## Запуск и эксплуатация
 
-Перед первым запуском и после изменений админки из корня выполните `npm ci --prefix admin` и `npm run build --prefix admin`. Для браузерных тестов выполните `node admin/node_modules/playwright-core/cli.js install chromium --only-shell` и `npm test --prefix admin`. Node.js 24+. `npm ci`, `npm run setup`, `npm test`, `npm start`. Без DATABASE_URL используется локальный PGlite. Setup создаёт тестовые данные только для локальной разработки. Доступы в `.local-access.txt`, секреты в `.env`, не включать в Git. Production требует PostgreSQL, HTTPS и постоянный ENCRYPTION_KEY.
+Перед первым запуском и после изменений админки из корня выполните `npm ci --prefix admin` и `npm run build --prefix admin`. Для браузерных тестов выполните `node admin/node_modules/playwright-core/cli.js install chromium --only-shell` и `npm test --prefix admin`. Node.js 24+. Для обработки и тестирования видео команды ffmpeg и ffprobe должны быть доступны в PATH. `npm ci`, `npm run setup`, `npm test`, `npm start`. Без DATABASE_URL используется локальный PGlite. Setup создаёт тестовые данные только для локальной разработки. Доступы в `.local-access.txt`, секреты в `.env`, не включать в Git. Production требует PostgreSQL, HTTPS и постоянный ENCRYPTION_KEY.
 
 Версионированные миграции sql/NNN-name.sql и совместимые поля не удалять ради косметической очистки. Sandbox API остаётся для автоматических тестов; создание демозаказов в production заблокировано. Тесты не отправляют реальные заказы.
 

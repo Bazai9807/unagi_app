@@ -507,3 +507,37 @@ test('published catalog cart HTTP API validates quantities, scope and revision',
   assert.equal((await app.inject({url:'/api/public/other/catalog-quote/unagi-1?'+query([[p.id,1]])})).statusCode,404);
   assert.equal((await app.inject({url:url+'revision=1&items=broken'})).statusCode,400);
 });
+
+test('paid restaurant cancellation requires manual review, isolated to its business until refunded',async()=>{
+  const uid=id(),oid=id(),phone='+70000000021';
+  await db.query("INSERT INTO customers(id,tenant_id,phone_hash,phone_encrypted) VALUES($1,'unagi',$2,$3)",
+    [uid,uid,seal(phone,config.key)]);
+  await db.query(`INSERT INTO orders(id,tenant_id,brand_id,branch_id,customer_id,idempotency_key,request_hash,
+    status,payment_status,mode,data,total)
+    VALUES($1,'unagi','unagi-1','branch',$2,$1,'hash','cancelled','paid','live',
+    '{"number":17,"lines":[],"cancellationReason":"По просьбе клиента"}',12300)`,[oid,uid]);
+  await db.query(`INSERT INTO bank_checkout(id,customer_id,idem,digest,amount,status,provider_id)
+    VALUES($1,$2,$1,'hash',12300,'submitted',$1)`,[oid,uid]);
+  const details='/api/admin/unagi/orders/'+oid;
+  const list='/api/admin/unagi/delays';
+  for(const headers of [owner,platform]){
+    const warning=(await req(headers,'GET',list)).json().find(o=>o.id===oid);
+    assert.equal(warning.attention,'Проверить возврат оплаты');
+    const order=(await req(headers,'GET',details)).json();
+    assert.equal(order.paymentReview.kind,'manual');
+    assert.equal(order.total,12300);
+    assert.equal(order.data.cancellationReason,'По просьбе клиента');
+    assert.equal(order.customer.phone,phone);
+    assert.equal(order.provider_id,undefined);
+    assert.equal(order.bank_status,undefined);
+  }
+  for(const path of [details,list])assert.equal((await req(other,'GET',path)).statusCode,403);
+  const action=await req(owner,'POST',details+'/action',{action:'refund',reason:'Test',revision:1});
+  assert.equal(action.statusCode,409);
+  await db.query(`UPDATE orders SET data=data||'{"cancellationReason":"Перенос на другую точку"}' WHERE id=$1`,[oid]);
+  assert.equal((await req(owner,'GET',details)).json().paymentReview.kind,'transfer');
+  await db.query("UPDATE orders SET payment_status='refunded' WHERE id=$1",[oid]);
+  await db.query("UPDATE bank_checkout SET status='refunded' WHERE id=$1",[oid]);
+  assert.equal((await req(owner,'GET',list)).json().some(o=>o.id===oid),false);
+  assert.equal((await req(owner,'GET',details)).json().paymentReview,null);
+});

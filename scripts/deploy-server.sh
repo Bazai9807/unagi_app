@@ -84,6 +84,14 @@ try{
 }finally{await live.end();await test.end();}
 JS
 cd "$stage"
+# A change confined to tests or tooling must not interrupt active clients.
+restart=0
+for part in backend/src backend/sql backend/public backend/package.json backend/package-lock.json shared/www; do
+  if ! diff -qr "$live/$part" "$stage/$part" >/dev/null; then restart=1; break; fi
+done
+if [[ "$restart" = 0 ]]; then
+  parts=(backend/test backend/scripts backend/fixtures)
+fi
 swapped=()
 restore_code() {
   trap - ERR
@@ -92,7 +100,7 @@ restore_code() {
     if [[ "$part" = backend/sql && $# -gt 0 ]]; then continue; fi
     mv --exchange --no-copy -T "$part" "$live/$part"
   done
-  systemctl restart unagi
+  if [[ "$restart" = 1 ]]; then systemctl restart unagi; fi
   echo 'Publication failed. Inspect the migration ledger and service before retrying.' >&2
   exit 1
 }
@@ -103,8 +111,12 @@ for part in "${parts[@]}"; do
 done
 cd "$live"
 sha256sum --quiet -c "$stage/files.manifest"
-systemctl restart unagi
-sleep 2
+if [[ "$restart" = 1 ]]; then
+  systemctl restart unagi
+  sleep 2
+else
+  echo "Runtime unchanged, keeping service online"
+fi
 curl -fsS --retry 8 --retry-all-errors --retry-delay 1 https://newapp.unagirolls.com/health | grep -q '"status":"ok"'
 systemctl is-active --quiet unagi
 curl -fsS https://newapp.unagirolls.com/assets/app.js | cmp - backend/public/app.js
