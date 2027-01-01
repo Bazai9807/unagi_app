@@ -5,6 +5,7 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val courier = providers.gradleProperty("target").orNull?.endsWith("main_courier.dart") == true
 android {
     buildFeatures { resValues = true }
     namespace = "ru.unagi.unagi_pilot"
@@ -44,13 +45,14 @@ android {
         }
     }
     buildTypes {
-        debug { manifestPlaceholders["appLabel"] = "UNAGI Flutter" }
+        debug { manifestPlaceholders["appLabel"] = if (courier) "UNAGI Курьер" else "UNAGI Flutter" }
         maybeCreate("profile").apply {
             manifestPlaceholders["appLabel"] = "UNAGI Flutter"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("debug","release")
         }
         release {
+            if (courier) applicationIdSuffix = ".courier"
             signingConfig = signingConfigs.findByName("playUpload")
         }
     }
@@ -58,9 +60,9 @@ android {
 // Read the matching Firebase client for each application id, including the pilot.
 val googleConfig = file("google-services.json")
 androidComponents {
-    onVariants(selector().withBuildType("debug")) { it.applicationId.set("ru.unagi.unagi_pilot") }
-    onVariants(selector().withBuildType("profile")) { it.applicationId.set("ru.unagi.unagi_pilot") }
-    if (googleConfig.exists()) {
+    onVariants(selector().withBuildType("debug")) { it.applicationId.set(if (courier) "ru.unagi.courier.preview" else "ru.unagi.unagi_pilot") }
+    onVariants(selector().withBuildType("profile")) { it.applicationId.set(if (courier) "ru.unagi.courier.preview" else "ru.unagi.unagi_pilot") }
+    if (!courier && googleConfig.exists()) {
         val config = JsonSlurper().parse(googleConfig) as Map<*, *>
         val project = config["project_info"] as Map<*, *>
         onVariants { variant ->
