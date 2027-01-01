@@ -1,4 +1,4 @@
-part of 'main.dart';
+part of '../../main.dart';
 
 class _MovingSnow extends StatefulWidget {
   const _MovingSnow();

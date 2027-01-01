@@ -536,61 +536,12 @@
 
   document.addEventListener('visibilitychange',selectVisibleVideo);
 
-
-
-  function firstFrame(p){return p.video?.replace(/\.mp4$/i,'.jpg');}
-
-  function productVideo(p){return `<div class="video-frame sheet-video"><img class="first-frame" alt="" src="${esc(firstFrame(p))}"><video class="menu-video" loop playsinline preload="auto" poster="${esc(firstFrame(p))}" src="${esc(p.video)}" aria-label="Видео: ${esc(p.name)}"></video><button class="video-sound" data-video-control="sound" aria-label="${videoSoundEnabled?'Выключить звук':'Включить звук'}" aria-pressed="${videoSoundEnabled}">${soundIcon(videoSoundEnabled)}</button><span class="video-error" role="status"></span></div>`;}
-
-  function productCard(p) { return `<article class="product">${p.video?`<img loading="lazy" class="frame-cache" alt="" src="${esc(firstFrame(p))}">`: ''}<button class="product-image" data-action="product" data-id="${p.id}" aria-label="Подробнее: ${esc(p.name)}">${(p.image?`<img src="${esc(p.image)}" alt="${esc(p.name)}" loading="lazy" decoding="async" class="menu-photo">`:UnagiArt(p.art))}${p.badge ? `<span class="badge">${esc(p.badge)}</span>` : ''}</button><div class="product-info"><button class="product-title" data-action="product" data-id="${p.id}">${esc(p.name)}</button><div class="product-meta">${meta(p)}</div><div class="buy-row ${cart[p.id] ? 'has-count' : ''}"><span class="price">${money(p.price)}</span>${(p.viewOnly&&!p.canAddToCart) ? `<button class="view-dish" data-action="product" data-id="${p.id}" aria-label="Подробнее: ${esc(p.name)}">${icon('right')}</button>` : cart[p.id] ? stepper(p.id) : `<button class="add-button" data-action="add" data-id="${p.id}" aria-label="Добавить ${esc(p.name)}">${icon('plus')}</button>`}</div></div></article>`; }
-
-  function visibleProducts() { return products.filter(p => (!search || (p.name + ' ' + (p.ingredients||'')).toLocaleLowerCase('ru').includes(search.toLocaleLowerCase('ru')))); }
-
   let parentId='all';
 
-  function menuParents(){
-
-    return UnagiMenu.parents||[];
-
-  }
-
-  function menuGroups(){
-
-    const groups=UnagiMenu.categories.filter(([id])=>id!=='all').map(([id,name])=>({id,name,items:products.filter(p=>p.category===id)})).filter(g=>g.items.length);
-
-    const known=new Set(groups.flatMap(g=>g.items.map(p=>p.id))),remaining=products.filter(p=>!known.has(p.id));
-
-    if(remaining.length)groups.push({id:'other',name:'Меню',items:remaining});
-
-    const parents=menuParents(),selected=parents.find(p=>p.id===parentId)||parents[0];
-
-    parentId=selected?.id||'all';
-
-    if(!selected?.categoryIds)return groups;
-
-    const allowed=new Set(selected.categoryIds);
-
-    return groups.filter(g=>allowed.has(g.id));
-
-  }
-
-  function productGrid() {
-
-    const list=visibleProducts();
-
-    if(!list.length)return empty('search','Ничего не нашлось','Попробуйте другое название или ингредиент.','Сбросить поиск','reset-search');
-
-    if(page!=='menu'||search)return `<div class="grid storefront-grid">${list.map(productCard).join('')}</div>`;
-
-    return menuGroups().map(g=>{
-
-      return `<section class="store-section" id="section-${esc(g.id)}" data-section="${esc(g.id)}" aria-label="${esc(g.name)}"><div class="store-section-head"><h2>${esc(g.name)}</h2></div><div class="grid storefront-grid">${g.items.map(productCard).join('')}</div></section>`;
-
-    }).join('');
-
-  }
-
-  function empty(symbol, title, description, button, action = 'to-menu') { return `<div class="empty"><div class="empty-symbol">${icon(symbol)}</div><h2>${title}</h2><p>${description}</p><button class="primary" data-action="${action}">${button}</button></div>`; }
+  const {firstFrame,productVideo,menuParents,menuGroups,productGrid,empty}=UnagiMenuView({
+    esc,soundIcon,UnagiArt,meta,money,icon,stepper,UnagiMenu,
+    state:()=>({videoSoundEnabled,cart,products,search,page,parentId}),chooseParent:id=>{parentId=id;}
+  });
 
   // Local preview only, until an administrator configures the first cover.
 
@@ -1400,9 +1351,8 @@
 
   const draft={comment:'',street:'',house:'',flat:'',time:'',payment:''};
 
-  let addressId='',addressList,addressLoad,deliveryTimer;
-
-  const addressKey=value=>value.toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/[^а-яa-z0-9/]+/gi,' ').trim();
+  let addressId='',deliveryTimer;
+  const {hideAddress,suggestAddresses,hasStreet}=UnagiAddress({$,esc,draft});
 
   function clearEstimate(){
 
@@ -1417,184 +1367,6 @@
     clearTimeout(deliveryTimer);
 
   }
-
-  async function loadAddresses(){
-
-    if(addressList)return addressList;
-
-    if(!addressLoad){
-
-      const path=location.hostname==='app.unagi.local'?'/delivery-addresses':'/api/public/unagi/addresses/unagi-1';
-
-      addressLoad=fetch(path,{signal:AbortSignal.timeout(20000)}).then(async response=>{
-
-        if(!response.ok)throw new Error();
-
-        const data=await response.json();
-
-        addressList=data.streets.map(([name,houses])=>({name,houses,key:addressKey(name)}));
-
-        return addressList;
-
-      }).finally(()=>{addressLoad=null;});
-
-    }
-
-    return addressLoad;
-
-  }
-
-  let activeAddress=null,addressSearch=0;
-
-  function hideAddress(){
-
-    addressSearch++;
-
-    if(!activeAddress)return;
-
-    const field=activeAddress;
-
-    activeAddress=null;
-
-    field.setAttribute('aria-expanded','false');
-
-    field.removeAttribute('aria-activedescendant');
-
-    field.nextElementSibling.hidden=true;
-
-    field.nextElementSibling.replaceChildren();
-
-  }
-
-  function fitAddress(){
-
-    if(!activeAddress?.isConnected)return;
-
-    const box=activeAddress.nextElementSibling;
-
-    const bottom=Math.min($('.basket-foot')?.getBoundingClientRect().top??innerHeight,
-
-      (visualViewport?.height||innerHeight)+(visualViewport?.offsetTop||0));
-
-    const top=activeAddress.getBoundingClientRect().top-(visualViewport?.offsetTop||0);
-
-    const overlap=box.getBoundingClientRect().bottom+10-bottom;
-
-    if(overlap>0&&top>12)window.scrollBy(0,Math.min(overlap,top-12));
-
-  }
-
-  window.visualViewport?.addEventListener('resize',fitAddress);
-
-  async function suggestAddresses(field){
-
-    if(activeAddress!==field)hideAddress();
-
-    activeAddress=field;
-
-    const seq=++addressSearch,box=field.nextElementSibling,value=field.value;
-
-    const current=()=>seq===addressSearch&&field.isConnected&&field===document.activeElement;
-
-    function open(message){
-
-      box.hidden=false;
-
-      field.setAttribute('aria-expanded','true');
-
-      field.removeAttribute('aria-activedescendant');
-
-      if(message)box.textContent=message;
-
-      box.scrollTop=0;
-
-      requestAnimationFrame(fitAddress);
-
-    }
-
-    if(!addressList)open('Загружаем адреса…');
-
-    try{
-
-      const data=await loadAddresses();
-
-      if(!current())return;
-
-      let choices;
-
-      if(field.dataset.draft==='street'){
-
-        const words=addressKey(value).split(' ').filter(x=>x&&!['ул','г','улица','дом','д'].includes(x));
-
-        if(!words.length)return open('Введите название улицы или города');
-
-        const local=row=>Number(row.name.startsWith('Владикавказ,')||row.name.startsWith('Беслан,'));
-
-        choices=data.filter(row=>words.every(w=>row.key.includes(w)))
-
-          .sort((a,b)=>local(b)-local(a)||b.houses.length-a.houses.length).slice(0,50).map(row=>[row.name,'']);
-
-      }else{
-
-        const street=data.find(row=>row.name===draft.street);
-
-        if(!street)return open('Сначала выберите улицу');
-
-        const prefix=addressKey(value).replace(/ /g,'');
-
-        choices=street.houses.filter(([house])=>addressKey(house).replace(/ /g,'').startsWith(prefix))
-
-          .sort(([a],[b])=>a.localeCompare(b,'ru',{numeric:true}));
-
-      }
-
-      if(!choices.length)return open('Ничего не найдено. Проверьте написание.');
-
-      box.innerHTML=choices.map(([name,id],i)=>`<button type="button" tabindex="-1" role="option" aria-selected="false" id="addr-opt-${i}" data-action="choose-address" data-name="${esc(name)}" data-id="${esc(id)}">${esc(name)}</button>`).join('');
-
-      open();
-
-    }catch{if(current())open('Не удалось загрузить адреса. Нажмите на поле ещё раз.');}
-
-  }
-
-  document.addEventListener('pointerdown',e=>{
-
-    if(activeAddress&&e.target!==activeAddress&&!activeAddress.nextElementSibling.contains(e.target))hideAddress();
-
-  });
-
-  document.addEventListener('mousedown',e=>{if(e.target.closest('.address-options'))e.preventDefault();});
-
-  document.addEventListener('focusin',e=>{if(activeAddress&&e.target!==activeAddress&&!e.target.closest('.address-options'))hideAddress();});
-
-  document.addEventListener('keydown',e=>{
-
-    if(!activeAddress||e.target!==activeAddress)return;
-
-    if(e.key==='Escape'||e.key==='Tab'){hideAddress();return;}
-
-    const options=activeAddress.nextElementSibling.querySelectorAll('button');
-
-    if(!options.length||!['ArrowDown','ArrowUp','Enter'].includes(e.key))return;
-
-    e.preventDefault();
-
-    let i=Array.from(options).findIndex(b=>b.getAttribute('aria-selected')==='true');
-
-    if(e.key==='Enter'){options[Math.max(i,0)].click();return;}
-
-    if(i>=0)options[i].setAttribute('aria-selected','false');
-
-    const next=options[e.key==='ArrowDown'?(i+1)%options.length:i<=0?options.length-1:i-1];
-
-    next.setAttribute('aria-selected','true');
-
-    activeAddress.setAttribute('aria-activedescendant',next.id);
-
-    next.scrollIntoView({block:'nearest'});
-
-  });
 
   function updateDelivery(){
 
@@ -1674,93 +1446,10 @@
 
   }
 
-  function basketRow(p){
-
-    return `<div class="basket-row">
-
-      <button class="basket-item" data-action="product" data-id="${esc(p.id)}">
-
-        ${p.image?`<img src="${esc(p.image)}" alt="">`:UnagiArt(p.art)}
-
-        <span>${esc(p.name)}<small>${meta(p)} ${esc(p.modifierNames||"")}</small></span>
-
-      </button>
-
-      ${cart[p.id]?stepper(p.id):`<button class="extra-add" data-action="add" data-id="${esc(p.id)}" aria-label="Добавить ${esc(p.name)}">${icon('plus')}</button>`}
-
-      <b>${money(p.sum??p.price)}</b></div>`;
-
-  }
-
-  function basketBlock(key,title,value,body){
-
-    const open=key===basketSection;
-
-    return `<section class="basket-block" data-block="${key}">
-
-      <button class="basket-label" data-action="block" data-id="${key}" aria-expanded="${open}">${title}<span>${esc(value||'')}</span>${icon('down')}</button>
-
-      ${open?`<div class="basket-fields">${body}</div>`:''}</section>`;
-
-  }
-
-  function basketChoices(key,values,current){
-
-    return values.map(value=>`<button class="basket-choice" data-action="${key}" data-id="${esc(value)}" aria-pressed="${value===current}">${esc(value)}<i></i></button>`).join('');
-
-  }
-
-  function basketDetails(s){
-
-    const extras=products.filter(p=>p.canAddToCart&&/(^|\s)(соус|имбирь|васаби)(\s|$)|^набор соусов/i.test(p.name));
-
-    const input=(key,label)=>`<div class="address-field"><label for="addr-${key}">${label}</label><input id="addr-${key}" type="text" data-draft="${key}" value="${esc(draft[key])}" maxlength="${key==='street'?120:20}" autocomplete="off" ${key==='flat'?'':`role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="choices-${key}"`}>${key==='flat'?'':`<div class="address-options" id="choices-${key}" role="listbox" aria-label="${label}" hidden></div>`}</div>`;
-
-
-
-    const branch=selectedBranch();
-
-    return s.lines.map(basketRow).join('')+
-
-      (extras.length?basketBlock('extras','Соусы и дополнения','',basketSection==='extras'?extras.map(basketRow).join(''):''):'')+
-
-      `<div class="basket-people">Приборы<div class="stepper"><button data-action="cutlery-minus" aria-label="Меньше приборов" ${cutlery?'':'disabled'}>${icon('minus')}</button><output>${cutlery}</output><button data-action="cutlery-plus" aria-label="Больше приборов" ${cutlery===10?'disabled':''}>${icon('plus')}</button></div></div>`+
-
-      `<section class="basket-block" data-block="mode"><h2>Способ получения</h2>${modeSwitch()}</section>`+
-
-      (fulfillment==='delivery'?basketBlock('address','Адрес',[draft.street,draft.house].filter(Boolean).join(', '),
-
-        `<div class="basket-address">${input('street','Город и улица')}${input('house','Дом')}${input('flat','Квартира')}</div>
-
-
-
-        <small class="address-source">© Участники OpenStreetMap · ODbL 1.0 ${isSite?'<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Условия</a> · <a href="/shop/osm-addresses.json" download>Данные</a>':'· openstreetmap.org/copyright'}</small>`)+deliverySummary():
-
-      fulfillment==='pickup'?basketBlock('branch','Точка самовывоза',branch?.address||branch?.name,availableBranches().map(b=>`<button class="basket-choice" data-action="pickup-branch" data-id="${esc(b.id)}" aria-pressed="${branch?.id===b.id}">${esc(b.address||b.name)}<i></i></button>`).join('')||'Нет доступных точек'):'')+
-
-      (fulfillment?basketBlock('time','Когда получить',draft.time,basketChoices('time',['Как можно скорее','Через час','Через два часа'],draft.time))+
-
-      basketBlock('payment','Оплата',draft.payment,basketChoices('payment',['Картой онлайн','СБП','Наличными при получении',...(fulfillment==='delivery'?['QR-код курьеру']:[])],draft.payment))+
-
-      `<section class="basket-block basket-comment" data-block="comment">
-
-        <label for="order-comment">Комментарий к заказу</label>
-
-        <textarea id="order-comment" data-draft="comment" rows="2" maxlength="250" placeholder="Например, не звонить в дверь">${esc(draft.comment)}</textarea>
-
-      </section>`:'');
-
-  }
-
-  function basketCTA(){
-
-    const [key,title]=nextStep();
-
-    const label=basketSection==='extras'?'Готово':key==='address'&&basketSection==='address'&&!addressId?(draft.street.trim()?'Выберите улицу и дом':'Укажите улицу'):title;
-
-    return quoteBusy?'Проверяем цены…':key==='review'&&basketSection==='review'?cashLabel():label;
-
-  }
+  const basketView=UnagiBasket({esc,UnagiArt,meta,stepper,icon,money,selectedBranch,modeSwitch,isSite,
+    deliverySummary,availableBranches,nextStep,cashLabel,draft});
+  const basketDetails=s=>basketView.details(s,{cart,products,basketSection,cutlery,fulfillment});
+  const basketCTA=()=>basketView.cta({basketSection,addressId,quoteBusy});
 
   function basketStep(key){
 
@@ -1784,7 +1473,7 @@
 
       if(!addressId){
 
-        const field=addressList?.some(x=>x.name===draft.street)?'house':'street';
+        const field=hasStreet(draft.street)?'house':'street';
 
         $('[data-draft="'+field+'"]').focus();toast('Выберите адрес из подсказок');return;
 
@@ -2219,85 +1908,13 @@
 
   let liveRows=[],historyNext=null,historyNotice='',historyBusy=false,historyEpoch=0,historyTimer;
 
-  const liveLabels={sending:'Проверяем отправку',unconfirmed:'Ждёт подтверждения',accepted:'Подтверждён',preparing:'Готовится',ready:'Готов',delivering:'Курьер в пути',delivered:'Доставлен',closed:'Завершён',cancelled:'Отменён',review:'Проверяем сумму',rejected:'Не принят'};
-
   let tracking=[],trackingBusy=false,trackingGeneration=0,trackerInterval;
-
-  const dialLink=o=>/^[+]7\d{10}$/.test(o.phone||'')?`<a class="order-dial" href="tel:${o.phone}" aria-label="Позвонить в ресторан" title="Позвонить в ресторан"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 3h4l2 5-3 2c1 3 3 5 6 6l2-3 5 2v4q0 2-3 2C10 20 4 14 3 6q0-3 2-3Z"/></svg></a>`:'';
-
-  function timeLeft(o){
-
-    if(['closed','delivered'].includes(o.status))return '';
-
-    if(o.stale)return 'Уточняем статус';
-
-    if(!o.due)return o.mode==='pickup'?'Самовывоз':'Доставка';
-
-    const n=Math.ceil((o.due-Date.now())/1000);
-
-    if(n<=0)return 'Задерживается';
-
-    return (o.estimate?'≈ ':'')+Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
-
-  }
-
-  function orderClock(ms){
-
-    return new Date(ms).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
-
-  }
-
-  // Same paths and six half-steps as Android OrderTracker.
-
-  const stageIcons={
-
-    wait:'M12,2.5a9.5,9.5 0,1 0,0,19a9.5,9.5 0,1 0,0,-19 M12,6.5V12L16,14.5',
-
-    cook:'M6,18V13C0,13 1,4 7.5,5.5C9,1 15,1 16.5,5.5C23,4 24,13 18,13V18Z M6,18V21H18V18 M10,15L9,11 M14,15L15,11',
-
-    ride:'M2,17a2.5,2.5 0,1 0,5,0a2.5,2.5 0,1 0,-5,0 M16.5,17a2.5,2.5 0,1 0,5,0a2.5,2.5 0,1 0,-5,0 M2,13Q4,10 9,11L11,15H13L17,10 M14,4H17L19,11Q21,11 22,13 M3,8H9V4H3Z M9,17H13',
-
-    bag:'M4,8H20L21,21H3Z M8,10V6A4,4 0,0 1,16,6V10',
-
-    done:'M12,2.5a9.5,9.5 0,1 0,0,19a9.5,9.5 0,1 0,0,-19 M7.5,12L10.5,15L16.5,9'
-
-  };
-
-  function orderStages(o){
-
-    const pickup=o.mode==='pickup';
-
-    const progress=({unconfirmed:0,accepted:1,preparing:2,ready:pickup?4:3,delivering:4,delivered:6,closed:6})[o.status]??-1;
-
-    const icons=['wait','cook',pickup?'bag':'ride','done'];
-
-    return `<div class="stage-strip" aria-hidden="true">
-
-      ${icons.map((key,i)=>`<svg class="${i===Math.floor(progress/2)?'current':i*2<progress?'past':''}" viewBox="0 0 24 24"><path d="${stageIcons[key]}"/></svg>`).join('')}
-
-      <progress max="6" value="${Math.max(0,progress)}"></progress></div>`;
-
-  }
 
   let finishedCard=null,finishTimer;
 
-  function trackingCard(o){
-
-    return `<div class="order-progress">
-
-      <button data-action="nav" data-page="orders" aria-label="${esc(liveLabels[o.status]||'Заказ')}. Открыть историю заказов">
-
-        <small>№ ${esc(o.number)} · ${o.mode==='pickup'?'Самовывоз':'Доставка'}${o.due?' к '+orderClock(o.due):''}${o.total!=null?' · '+money(o.total/100):''}${tracking.length>1?' · ещё '+(tracking.length-1):''}</small>
-
-        <div class="order-destination">${esc(o.address||(o.mode==='pickup'?o.branch:'Уточняем адрес'))}</div>
-
-        <span><b>${esc(liveLabels[o.status]||'Уточняем статус')}</b><strong data-time-left="${o.id}">${timeLeft(o)}</strong></span>
-
-        ${orderStages(o)}
-
-      </button>${dialLink(o)}</div>`;
-
-  }
+  const {liveLabels,dialLink,timeLeft,orderClock,trackingCard,ordersPage,historyBody}=UnagiOrders({
+    esc,money,header,empty,profileEmpty,historyState:()=>({liveRows,historyNotice,historyBusy,historyNext})
+  });
 
   let orderDock=read('orderDock',null);
 
@@ -2313,7 +1930,7 @@
 
     slot.dataset.side=side;
 
-    slot.innerHTML=trackingCard(order)+'<button class="order-grip" aria-label="Показать текущий заказ"></button>';
+    slot.innerHTML=trackingCard(order,tracking.length)+'<button class="order-grip" aria-label="Показать текущий заказ"></button>';
 
     const card=slot.firstElementChild,grip=slot.lastElementChild;
 
@@ -2496,70 +2113,6 @@
   setInterval(()=>{if(tracking.length||UnagiCustomer.signedIn)trackOrders();},20000);
 
   setInterval(()=>{if(!document.hidden&&!modal&&!historyBusy&&UnagiCustomer.signedIn&&['profile','orders'].includes(page))loadHistory();},300000);
-
-  function liveCard(o){
-
-    const date=new Date(o.created).toLocaleString('ru-RU',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
-
-    return `<article class="order-card">
-
-      <div class="order-head"><h3>№ ${esc(o.number||o.id.slice(0,8))}</h3><span class="order-status">${esc(o.pending?'Проверяем отмену':liveLabels[o.status]||'Уточняем статус')}</span></div>
-
-      <p class="muted small">${esc(date)} · ${esc(o.branch)} · ${o.mode==='delivery'?'Доставка':'Самовывоз'}</p>
-
-      ${o.address?`<div class="order-details"><small>${o.mode==='pickup'?'Адрес самовывоза':'Адрес доставки'}</small><div class="order-destination">${esc(o.address)}</div></div>`:''}
-
-      ${o.due&&!['closed','cancelled','delivered','rejected'].includes(o.status)?`<p>Ожидаемое время · ${orderClock(o.due)}</p>`:''}
-
-      ${Number.isInteger(o.cutlery)?`<p class="muted small">${o.cutlery?'Приборы · '+o.cutlery:'Без приборов'}</p>`:''}
-
-      ${o.comment?`<p class="order-note">Комментарий · ${esc(o.comment)}</p>`:''}
-
-      <div data-track-row="${esc(o.id)}"></div>
-
-      ${o.lines.map(l=>`<div class="total-row"><span>${esc(l.name)} × ${l.quantity}</span><b>${money(l.sum/100)}</b></div>`).join('')}
-
-      ${o.mode==='delivery'?`<div class="total-row"><span>Доставка</span><span>${money(((o.fee||0)+(o.discount||0))/100)}</span></div>${o.discount?`<div class="total-row"><span>Скидка на доставку</span><span>−${money(o.discount/100)}</span></div>`:''}`:''}
-
-      <div class="total-row total"><span>${esc(o.method||'Итого')}</span><strong>${money(o.total/100)}</strong></div>
-
-      ${o.stale?'<p class="muted small">Показан последний известный статус. Обновите историю.</p>':''}
-
-      ${o.pending?'<p class="muted small">Отмена ещё не подтверждена. Если статус не меняется, позвоните в ресторан.</p>':''}
-
-      ${o.canCancel?`<button class="secondary" data-action="ask-cancel" data-id="${esc(o.id)}">Отменить заказ</button>`:''}
-
-    </article>`;
-
-  }
-
-  function ordersPage(){
-
-    return `${header()}<div class="checkout-header"><h1>История заказов</h1></div>
-
-      ${historyBody()}`;
-
-  }
-
-  function historyBody(inProfile=false){
-
-    if(inProfile&&!liveRows.length&&!historyNotice&&!historyBusy)return profileEmpty();
-
-    return `<section data-live-history>${inProfile&&liveRows.length?'<h2>История заказов</h2>':''}
-
-        ${historyNotice?`<p class="notice" role="status">${esc(historyNotice)}</p>`:''}
-
-        ${historyBusy&&!liveRows.length?'<p role="status">Загружаем заказы…</p>':''}
-
-        ${liveRows.map(liveCard).join('')}
-
-        ${!historyBusy&&!historyNotice&&!liveRows.length?empty('receipt','Заказов пока нет','Здесь появятся ваши заказы ресторана.','В меню'):''}
-
-        ${!historyBusy?`<button class="secondary" data-action="refresh-orders">Обновить</button>${historyNext?'<button class="secondary" data-action="more-orders">Показать ещё</button>':''}`:''}
-
-      </section>`;
-
-  }
 
   async function loadHistory(more=false,cancelId=null){
 

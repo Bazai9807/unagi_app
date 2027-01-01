@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
 import 'dart:convert';
 import 'dart:async';
-import 'package:barcode_widget/barcode_widget.dart' show BarcodeWidget, Barcode;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'session.dart';
@@ -17,23 +16,32 @@ import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'snow_motion.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:video_player/video_player.dart';
 
 import 'catalog.dart';
+import 'features/orders/receipt.dart';
+import 'features/profile/bonus_card.dart';
+import 'features/menu/scroll_physics.dart';
+import 'features/checkout/quantity.dart';
+import 'shared/product_media.dart';
 import 'shared/app_style.dart';
 import 'features/checkout/order_time.dart';
 import 'features/checkout/address_suggestions.dart';
 import 'features/checkout/basket_widgets.dart';
 export 'shared/app_style.dart';
+export 'features/orders/receipt.dart';
+export 'features/profile/bonus_card.dart';
+export 'features/menu/scroll_physics.dart';
+export 'features/checkout/quantity.dart';
+export 'shared/product_media.dart';
 export 'features/checkout/address_suggestions.dart';
-part 'details.dart';
-part 'account.dart';
-part 'orders.dart';
-part 'receive.dart';
-part 'settings.dart';
-part 'for_you.dart';
-part 'swipe_basket.dart';
-part 'basket_winter.dart';
+part 'features/menu/details.dart';
+part 'features/profile/account.dart';
+part 'features/orders/orders.dart';
+part 'features/checkout/receive.dart';
+part 'features/profile/settings.dart';
+part 'features/menu/for_you.dart';
+part 'features/checkout/swipe_basket.dart';
+part 'features/checkout/basket_winter.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -247,192 +255,6 @@ class _StartState extends State<Start> with WidgetsBindingObserver {
       ],
     ),
   );
-}
-
-class Film extends StatefulWidget {
-  const Film(
-    this.url, {
-    super.key,
-    this.end,
-    this.silent = true,
-    this.poster = '',
-    this.placeholder,
-    this.asset = false,
-  });
-  final String url, poster;
-  final Widget? placeholder;
-  final VoidCallback? end;
-  final bool silent;
-  final bool asset;
-  @override
-  State<Film> createState() => _FilmState();
-}
-
-class _FilmState extends State<Film> {
-  late final VideoPlayerController video;
-  late bool silent = widget.silent;
-  bool ready = false;
-  void check() {
-    if (widget.asset && video.value.hasError && mounted && ready) {
-      setState(() => ready = false);
-    }
-    if (video.value.isCompleted || video.value.hasError) widget.end?.call();
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    video = widget.asset || widget.end != null
-        ? VideoPlayerController.asset(widget.url)
-        : VideoPlayerController.networkUrl(Uri.parse(widget.url));
-    play();
-  }
-
-  Future<void> play() async {
-    try {
-      await video.initialize();
-      if (!mounted) return;
-      video.addListener(check);
-      await video.setLooping(widget.end == null && !widget.asset);
-      await video.setVolume(silent ? 0 : 1);
-      if (!mounted) return;
-      await video.play();
-      if (mounted && !video.value.hasError) setState(() => ready = true);
-    } catch (_) {
-      if (mounted) widget.end?.call();
-    }
-  }
-
-  @override
-  void dispose() {
-    video.removeListener(check);
-    video.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!ready) {
-      if (widget.placeholder != null) return widget.placeholder!;
-      return widget.poster.isEmpty
-          ? const SizedBox.expand()
-          : photo(widget.poster, width: 1080);
-    }
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        ClipRect(
-          child: FittedBox(
-            fit: widget.end == null ? BoxFit.cover : BoxFit.contain,
-            child: SizedBox.fromSize(
-              size: video.value.size,
-              child: VideoPlayer(video),
-            ),
-          ),
-        ),
-        if (!widget.silent)
-          Positioned(
-            right: 12,
-            top: MediaQuery.paddingOf(context).top + 4,
-            child: IconButton(
-              tooltip: silent ? 'Включить звук' : 'Выключить звук',
-              icon: Icon(
-                silent ? Icons.volume_off_outlined : Icons.volume_up_outlined,
-                size: 20,
-              ),
-              onPressed: () {
-                setState(() => silent = !silent);
-                video.setVolume(silent ? 0 : 1);
-              },
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-String frame(String url) => url.replaceFirst(RegExp(r'\.mp4$'), '.jpg');
-Widget photo(String url, {int width = 650}) {
-  const empty = ColoredBox(
-    color: tile,
-    child: Center(child: Icon(Icons.restaurant_outlined, color: muted)),
-  );
-  if (url.isEmpty) return empty;
-  return Image.network(
-    url,
-    fit: BoxFit.cover,
-    cacheWidth: width,
-    errorBuilder: (_, _, _) => empty,
-  );
-}
-
-class Quantity extends StatelessWidget {
-  const Quantity(this.line, this.save, {super.key});
-  final Line line;
-  final VoidCallback save;
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    Widget step(int delta) => IconButton(
-      style: IconButton.styleFrom(
-        minimumSize: const Size(32, 42),
-        padding: EdgeInsets.zero,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      ),
-      tooltip: delta > 0 ? 'Увеличить' : 'Уменьшить',
-      onPressed: delta > 0 && line.count >= 30
-          ? null
-          : () {
-              line.count += delta;
-              save();
-            },
-      icon: Icon(delta > 0 ? Icons.add : Icons.remove, size: 18),
-    );
-    return SizedBox(
-      height: 48,
-      child: Center(
-        child: Material(
-          color: scheme.primaryContainer,
-          borderRadius: appCorners,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              step(-1),
-              Text(
-                '${line.count}',
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              step(1),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class MenuScrollPhysics extends ClampingScrollPhysics {
-  const MenuScrollPhysics({super.parent});
-
-  @override
-  MenuScrollPhysics applyTo(ScrollPhysics? ancestor) =>
-      MenuScrollPhysics(parent: buildParent(ancestor));
-
-  @override
-  Simulation? createBallisticSimulation(
-    ScrollMetrics position,
-    double velocity,
-  ) {
-    final fling = super.createBallisticSimulation(position, velocity);
-    if (fling is! ClampingScrollSimulation) return fling;
-    return ClampingScrollSimulation(
-      position: fling.position,
-      velocity: fling.velocity,
-      // Half the coast distance of build 207 at the same release velocity.
-      friction: 0.061528,
-      tolerance: fling.tolerance,
-    );
-  }
 }
 
 class Store extends StatefulWidget {

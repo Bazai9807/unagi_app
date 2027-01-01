@@ -1,4 +1,4 @@
-part of 'main.dart';
+part of '../../main.dart';
 
 class Receive extends StatefulWidget {
   const Receive(
@@ -208,6 +208,7 @@ class _ReceiveState extends State<Receive> {
     if (working) return;
     retry?.cancel();
     final rechecking = pending;
+    String? owner = bearer;
     FocusScope.of(context).unfocus();
     setState(() {
       working = true;
@@ -220,14 +221,17 @@ class _ReceiveState extends State<Receive> {
         await profile(context);
         if (bearer == null || !mounted) return;
       }
+      owner = bearer;
+      if (owner == null) return;
       final me = await api('auth/me');
+      if (!mounted || owner != bearer) return;
       final key = 'pending.${me['phone']}';
       final old = await vault.read(key: key);
+      if (!mounted || owner != bearer) return;
       final snapshot = widget.cart.encode();
       final saved = old == null ? null : jsonDecode(old);
       pending = saved != null;
       if (rechecking && !pending) return;
-      final owner = bearer;
       final flow = Checkout(
         (id) async {
           if (id == null) {
@@ -244,6 +248,7 @@ class _ReceiveState extends State<Receive> {
           if (cancel && path == 'orders/status') body['cancel'] = true;
           return api(path, body);
         },
+        sameSession: () => owner == bearer,
       )..pending = saved?['key'];
       Json payload = {};
       String summary = '';
@@ -323,7 +328,7 @@ class _ReceiveState extends State<Receive> {
       } finally {
         pending = flow.pending != null;
       }
-      if (result == null) return;
+      if (result == null || owner != bearer) return;
       if (result['status'] == 'awaiting_payment') {
         bank = result;
         if (!rechecking && mounted && owner == bearer) await openBank();
@@ -342,11 +347,12 @@ class _ReceiveState extends State<Receive> {
       notice = message(e);
     } finally {
       if (mounted) setState(() => working = false);
-      if (mounted && pending && bearer != null) {
+      if (mounted && pending && bearer != null && owner == bearer) {
         retry = Timer(const Duration(seconds: 10), () {
           if (mounted &&
               ModalRoute.of(context)?.isCurrent == true &&
-              bearer != null) {
+              bearer != null &&
+              owner == bearer) {
             unawaited(checkout());
           }
         });

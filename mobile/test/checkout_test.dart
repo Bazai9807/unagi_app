@@ -3,6 +3,47 @@ import 'package:unagi_pilot/session.dart';
 import 'package:unagi_pilot/catalog.dart';
 
 void main() {
+  test(
+    'A session switch during confirmation cannot submit the order',
+    () async {
+      var current = true;
+      final flow = Checkout((_) async => fail('persisted for wrong owner'), (
+        path,
+        body,
+      ) async {
+        expect(path, 'orders/check');
+        return {'enabled': true, 'totalMinor': 100};
+      }, sameSession: () => current);
+      await expectLater(
+        flow.submit({'totalMinor': 100}, () async {
+          current = false;
+          return true;
+        }),
+        throwsA(isA<Problem>()),
+      );
+      expect(flow.pending, isNull);
+    },
+  );
+  test(
+    'Late status keeps the original pending key after a session change',
+    () async {
+      var current = true;
+      final flow = Checkout((_) async => fail('lost key'), (path, body) async {
+        expect(path, 'orders/status');
+        current = false;
+        return {'status': 'accepted'};
+      }, sameSession: () => current)..pending = 'previous';
+      await expectLater(
+        flow.submit(
+          {},
+          () async => fail('duplicate'),
+          onCreated: () async => fail('cleared another cart'),
+        ),
+        throwsA(isA<Problem>()),
+      );
+      expect(flow.pending, 'previous');
+    },
+  );
   test('Pending payment keeps the cart and checkout key', () async {
     final flow = Checkout((_) async => fail('key cleared'), (path, body) async {
       expect(path, 'orders/status');

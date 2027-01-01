@@ -1,4 +1,4 @@
-part of 'main.dart';
+part of '../../main.dart';
 
 // Same solar elevation and coordinates as shared/www/domain.js.
 ThemeMode daylight(DateTime time) {

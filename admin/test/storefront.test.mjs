@@ -38,6 +38,11 @@ test('Storefront keeps the cart through a reload and allows removing the last it
   await page.reload();
   await cart.click();
   await page.locator('.basket-head').waitFor();
+  assert.match(await page.locator('.basket-row').first().innerText(),/Ролл/);
+  await page.reload();
+  await cart.click();
+  await page.locator('.basket-head').waitFor();
+  assert.equal(await page.locator('.basket-row').count(),1);
   await page.locator('[data-action=remove][data-id=roll]').first().click();
   await page.reload();
   await button.waitFor();

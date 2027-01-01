@@ -122,7 +122,9 @@ systemctl is-active --quiet unagi
 curl -fsS https://newapp.unagirolls.com/assets/app.js | cmp - backend/public/app.js
 curl -fsS https://newapp.unagirolls.com/assets/ui/orders.js | cmp - backend/public/ui/orders.js
 curl -fsS https://newsite.unagirolls.com/shop/app.js | cmp - shared/www/app.js
-curl -fsS https://newsite.unagirolls.com/shop/checkout.js | cmp - shared/www/checkout.js
+for asset in checkout.js menu-view.js orders-view.js basket-view.js address-view.js; do
+  curl -fsS "https://newsite.unagirolls.com/shop/$asset" | cmp - "shared/www/$asset"
+done
 trap - ERR
 install -m 644 "$stage/files.manifest" .release.sha256
 echo "$revision" > .release.commit

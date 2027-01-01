@@ -1,4 +1,4 @@
-part of 'main.dart';
+part of '../../main.dart';
 
 class Details extends StatefulWidget {
   const Details(this.dish, this.previous, {super.key});

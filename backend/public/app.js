@@ -10,7 +10,7 @@
   const portal='business';
   const portalTitle=()=> 'Кабинет бизнеса';
   const technical=(...args)=>['platform','owner'].includes(user.role)?field(...args):'';
-  let user=null,tenant='unagi',tenants=[],overview=null,page='overview',mode='live',pageRows=[],themeRecord=null,modalSubmit=null,toastTimer;
+  let user=null,tenant='unagi',tenants=[],overview=null,page='overview',mode='live',themeRecord=null,modalSubmit=null,toastTimer;
   let orderFilters={number:'',branch:'',from:'',to:'',fulfillment:'',payment:''},orderStatuses=[],orderPage=1,orderRequest=0,reportDrill=null;
   const moscowToday=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'});
   let filters={from:moscowToday.slice(0,8)+'01',to:moscowToday};
@@ -32,7 +32,7 @@
     const views=readViews();
     if(initial&&user.role==='platform'&&tenants.some(t=>t.id===views.last))tenant=views.last;
     const v=views['tenant:'+tenant]||{};
-    const pages=[...nav.map(n=>n[0]),'segments','guestSync','payments'];
+    const pages=[...nav.map(n=>n[0]),'segments','guestSync'];
     page=pages.includes(v.page)&&allowed(v.page)?v.page:'overview';
     mode=v.mode==='sandbox'?'sandbox':'live';
     orderFilters=v.orderFilters||{};
@@ -48,7 +48,7 @@
     try{sessionStorage.removeItem(viewKey());}catch{}
   }
   const nav=[['overview','📊','Обзор'],['tenants','🏢','Бизнесы'],['invitations','✉️','Приглашения'],['orders','📦','Заказы'],['deletionRequests','🗑','Удаление аккаунтов'],['brands','🍣','Бренды и точки'],['legalEntity','🏢','Продавцы'],['catalog','📖','Меню'],['push','🔔','Уведомления'],['guests','👤','Гости'],['loyalty','🎁','Лояльность'],['appSettings','⚙','Настройки'],['appearance','🎨','Оформление'],['reports','📖','Аналитика'],['team','👥','Сотрудники'],['billing','🧾','Тариф и счета'],['integrations','🔗','Интеграции'],['audit','📋','Журнал действий'],['mail','✉️','Письма'],['security','🔒','Безопасность']];
-  function allowed(key){if(['tenants','mail','invitations','guestSync'].includes(key))return user.role==='platform';if(key==='integrations')return ['platform','owner'].includes(user.role);if(['team','billing','guests','segments'].includes(key))return ['platform','owner'].includes(user.role);if(['reports'].includes(key))return ['platform','owner','manager','analyst'].includes(user.role);if(['appSettings','audit','billing','push','loyalty','appearance','payments','brands','legalEntity','deletionRequests'].includes(key))return ['platform','owner','manager'].includes(user.role);return true;}
+  function allowed(key){if(['tenants','mail','invitations','guestSync'].includes(key))return user.role==='platform';if(key==='integrations')return ['platform','owner'].includes(user.role);if(['team','billing','guests','segments'].includes(key))return ['platform','owner'].includes(user.role);if(['reports'].includes(key))return ['platform','owner','manager','analyst'].includes(user.role);if(['appSettings','audit','billing','push','loyalty','appearance','brands','legalEntity','deletionRequests'].includes(key))return ['platform','owner','manager'].includes(user.role);return true;}
   function toast(message){$('#toast').textContent=message;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),4000);}
   async function api(path,options={}){
     const headers={...(options.body?{'content-type':'application/json'}:{}),...(user?{'x-csrf-token':user.csrf}:{}),...options.headers};
@@ -58,111 +58,82 @@
   const endpoint=tail=>'/admin/'+encodeURIComponent(tenant)+'/'+tail;
   const pill=(text,type='')=>`<span class="pill ${type}">${esc(text)}</span>`;
   const button=(text,action,extra='',primary=false)=>`<button class="btn ${primary?'primary':''}" data-action="${action}" ${extra}>${text}</button>`;
-  const empty=(title,description)=>`<div class="empty"><div class="empty-icon">◌</div><strong>${esc(title)}</strong>${esc(description)}</div>`;
   const notice=(title,text,warn=false)=>`<div class="notice ${warn?'warning':''}"><span>ⓘ</span><div><strong>${esc(title)}</strong>${esc(text)}</div></div>`;
   function table(headers,records){return `<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${records.map(r=>'<tr>'+r.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;}
   function panel(title,body,action=''){return `<section class="panel"><div class="panel-head"><h2>${esc(title)}</h2>${action}</div>${body}</section>`;}
   function heading(title,description,actions=''){return `<div class="page-head"><div><div class="eyebrow">${user.role==='platform'?'Разработчик / управление платформой':'Владелец / мой бизнес'}</div><h1>${esc(title)}</h1><p class="sub">${esc(description)}</p></div><div class="actions">${actions}</div></div>`;}
   function shell(){
-    UnagiOrders.dispose();
-    $('#app').innerHTML=`<div class="shell"><aside class="sidebar"><div class="wordmark"><img src="/assets/unagi-logo.png" alt="UNAGI"></div><div class="side-label">${portalTitle()}</div><nav>${nav.filter(n=>allowed(n[0])).map(navItem).join('')}</nav><div class="side-bottom">${user.role==='platform'?`<select id="tenant-select" class="tenant-select" aria-label="Выбрать бизнес">${tenants.map(t=>`<option value="${esc(t.id)}" ${tenant===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select>`: ''}<strong>${esc(user.name)}</strong>${esc(label(user.role))}<br><button class="logout" data-action="logout">Выйти из кабинета ↗</button></div></aside><div class="main"><div id="import-warning" role="alert"></div><main class="content" id="content"><div class="loading">Загружаем данные…</div></main></div></div>`;
+    UnagiAdmin.dispose();
+    UnagiAdmin.shell($('#app'),{nav:nav.filter(([key])=>allowed(key)),page,user,tenant,tenants,label,portalTitle:portalTitle()});
   }
-  function drillAttrs(kind,value='',title=''){return `data-action="report-drill" data-kind="${esc(kind)}" data-value="${esc(value)}" data-title="${esc(title)}"`;}
-  function stats(summary){return `<div class="stats">${[['Сумма заказов',rub(summary.orderValue),'До вычета отмен и возвратов','all'],['Заказы',summary.orders,'В выбранном периоде','all'],['Средний выполненный заказ',rub(summary.average),'Только выполненные заказы','completed'],['Отмены',summary.cancelled,'Без переносов на другие точки','cancelled'],['Переносы',summary.transferred||0,'На другую точку','transferred']].map(([title,value,foot,kind])=>`<article class="stat"><button class="stat-drill" ${drillAttrs(kind,'',title)}><div class="stat-label">${title}<span>↗</span></div><div class="stat-value">${value}</div><div class="stat-foot">${foot}</div></button>${kind==='cancelled'?`<button class="refund-drill" ${drillAttrs('refunds','','Возвраты')}>Возвраты: ${rub(summary.refunds)} →</button>`:''}</article>`).join('')}</div>`;}
-  function chart(data){
-    if(!data.length)return `<div class="chart-empty"><div><strong>Здесь появится динамика заказов</strong><span class="sub">График строится по сохранённым данным</span></div></div>`;
-    const max=Math.max(...data.map(d=>d.value),1),width=680,height=160,step=(width-35)/Math.max(data.length-1,1),points=data.map((d,i)=>[18+i*step,height-15-d.value/max*(height-35)]);
-    return `<svg class="chart" viewBox="0 0 700 190" role="img" aria-label="Динамика суммы заказов по дням"><path class="chart-grid" d="M15 25H680M15 70H680M15 115H680M15 160H680"/><path class="chart-fill" d="M${points[0][0]} 160L${points.map(p=>p.join(' ')).join('L')}L${points.at(-1)[0]} 160Z"/><path class="chart-line" d="M${points.map(p=>p.join(' ')).join('L')}"/>${points.map((p,i)=>`<circle cx="${p[0]}" cy="${p[1]}" r="3" fill="#54836b"><title>${esc(data[i].label)}: ${rub(data[i].value)}</title></circle>`).join('')}${points.map((p,i)=>`<rect class="chart-hit" x="${i?Math.max(0,(points[i-1][0]+p[0])/2):0}" y="0" width="${(i===points.length-1?700:(p[0]+points[i+1][0])/2)-(i?(points[i-1][0]+p[0])/2:0)}" height="170" fill="transparent" tabindex="0" role="button" aria-label="Заказы за ${esc(data[i].label)}: ${rub(data[i].value)}" ${drillAttrs('day',data[i].label,'Заказы за '+data[i].label)}><title>${esc(data[i].label)}: ${rub(data[i].value)} — открыть заказы</title></rect>`).join('')}<text class="chart-label" x="15" y="184">${esc(data[0].label)}</text><text class="chart-label" x="610" y="184">${esc(data.at(-1).label)}</text></svg>`;
-  }
-  function bars(data,money=false,kind='all'){if(!data.length)return empty('Пока нет данных','Отчёт заполнится после заказов');const max=Math.max(...data.map(d=>d.value),1);return `<div class="panel-body metrics-list">${data.map(d=>`<button class="metric-row metric-drill" ${drillAttrs(kind,kind==='product'?d.productId:d.label,label(d.label))}><span>${esc(label(d.label))}</span><progress max="${max}" value="${d.value}"></progress><strong>${money?rub(d.value):d.value} ↗</strong></button>`).join('')}</div>`;}
   function reportQuery(){return new URLSearchParams({...filters,mode}).toString();}
-  function renderSecurity(target){
-      target.innerHTML=heading('Безопасность','Защита доступа к кабинету.')+panel('Ваша сессия',`<div class="panel-body"><p>${esc(user.email)} · ${esc(label(user.role))}</p><p class="sub">Сессия действует до 8 часов. Cookie недоступна JavaScript.</p><div class="section-space">${button('Выйти','logout')}</div></div>`);
-  }
-  async function loadPage(){if(!allowed(page))page='overview';remember();shell();if(page!=='orders')checkDelays();checkImport();try{const target=$('#content');if(page==='security'){renderSecurity(target);return;}const snapshot=await api(endpoint('overview'));if(!target.isConnected)return;overview=snapshot;
-    if(page==='overview'){
-      const canReport=allowed('reports');const report=canReport?await api(endpoint('reports?'+reportQuery())):null;
-      const orders=await api(endpoint('orders?mode='+mode));
+  const context=()=>({user,overview,label,date,rub,orderDate,api,toast});
+  async function loadPage(){
+    if(!allowed(page))page='overview';
+    remember();
+    shell();
+    checkImport();
+    const target=$('#content');
+    try{
+      if(page==='security')return UnagiAdmin.business(target,{...context(),page});
+      const snapshot=await api(endpoint('overview'));
       if(!target.isConnected)return;
-      target.innerHTML=heading(user.role==='platform'?'Платформа и клиенты':'Мой бизнес',user.role==='platform'?'Управление подключениями и обслуживание выбранного клиента.':'Заказы, продажи и работа ваших заведений.',button('Предзаказы','orders-view','data-view="preorders"')+button('↻ Обновить','refresh'))+
-        notice('Приём заказов',overview.capabilities.orders==='live'?'Реальные заказы первой точки. Оплата наличными при получении.':'Приём реальных заказов отключён.')+
-        (report?stats(report.summary):'')+`<div class="columns">${panel('Заказы по дням','<div class="panel-body">'+(report?chart(report.byDay):empty('Отчёт недоступен','Для вашей роли открыт только список заказов'))+'</div>',pill('Реальные заказы'))}${panel('Подключения',`<div class="panel-body">${[['iiko','Меню и заказы',overview.integrations.some(i=>i.provider==='iiko')?'Ключ сохранён':'Не настроено'],['₽','Т-Банк',overview.integrations.some(i=>i.provider==='tbank')?'Данные сохранены, требуется проверка':'Нет данных о подключении'],['🎁','iikoCard','Готовность бонусов требует проверки'],['↗','Вход по звонку',overview.capabilities.call==='not_configured'?'Не настроен':'Настроен, не проверен']].map(([logo,title,status])=>`<div class="integration"><div class="integration-logo">${logo}</div><div class="integration-text"><h3>${title}</h3><p>${status}</p></div>${pill('○','warn')}</div>`).join('')}</div>`)}</div>`+
-        panel('Последние заказы',orders.length?'<div id="recent-orders"></div>':empty('Первый заказ впереди','Здесь появятся заказы покупателей'),button('Все заказы →','nav','data-page="orders"'));
-      if(orders.length)UnagiOrders.recent($('#recent-orders'),orders.slice(0,5),{rub,label,orderDate});
-    }else if(page==='tenants'){
-      tenants=await api('/platform/tenants');target.innerHTML=heading('Бизнесы','Раздельные приложения, бренды и данные заказчиков.',button('+ Добавить бизнес','new-tenant','',true))+panel('Клиенты платформы',table(['Бизнес','Почта для счетов','Приём заказов','Действия'],tenants.map(t=>[esc(t.name),esc(t.email),pill(t.accepting_orders?'Включён':'Остановлен',t.accepting_orders?'':'bad'),button('Ограничения','restrictions',`data-id="${esc(t.id)}"`)])));
-    }else if(page==='invitations'){
-      const invitations=await api('/platform/invitations');
-      target.innerHTML=heading('Приглашения владельцев','Ссылка показывается один раз. Передайте её клиенту лично.',button('+ Приглашение','new-invitation','',true))+panel('Приглашения',table(['Почта','Действует до','Состояние',''],invitations.map(i=>[esc(i.email),date(i.expires_at),i.consumed_at?'Принято':i.revoked_at?'Отозвано':new Date(i.expires_at)<=new Date()?'Истекло':'Ожидает',!i.consumed_at&&!i.revoked_at?button('Отозвать','revoke-invitation',`data-id="${i.id}"`):''])));
-    }else if(page==='orders'){
-      target.innerHTML='<div id="order-search"></div><div class="order-statuses" aria-label="Статусы заказов"></div><div id="order-results" aria-live="polite"></div>';
-      UnagiOrders.filters($('#order-search'),{values:orderFilters,branches:overview.branches,drill:reportDrill,from:filters.from,to:filters.to});
-      checkDelays();await loadOrderResults();
-    }else if(page==='deletionRequests'){
-      const requests=await api(endpoint('account-deletion-requests'));
-      target.innerHTML=heading('Запросы на удаление аккаунтов','Заявки покупателей UNAGI.',button('Обновить','refresh'))+
-        notice('Проверьте владельца номера','Заявка не удаляет данные автоматически. Перед удалением подтвердите номер заявителя и проверьте, какие данные требуется сохранить по обязательным основаниям.')+
-        panel('Заявки',requests.length?table(['Дата','Имя','Телефон','Комментарий','Статус'],requests.map(r=>[date(r.createdAt),esc(r.name||'Не указано'),esc(r.phone),esc(r.comment||'—'),pill('Ожидает проверки','warn')])):empty('Заявок пока нет','После отправки формы запрос появится здесь'));
-    }else if(page==='brands'){
-      target.innerHTML=heading('Бренды и точки','У каждого бренда своё меню iiko и оформление.',button('+ Бренд','create','data-kind="brand"',true)+button('+ Точка','create','data-kind="branch"'))+
-        `<div class="cards">${overview.brands.map(b=>`<article class="brand-card"><div class="brand-cover"><span>${pill(b.data.active?'Включён':'Выключен',b.data.active?'':'warn')}</span><span class="brand-mark">${esc(b.data.name.slice(0,2))}.</span></div><div class="brand-info"><h2>${esc(b.data.name)}</h2><p class="sub">${['platform','owner'].includes(user.role)?(b.data.menuId?'Меню iiko: '+esc(b.data.menuId):'Внешнее меню не подключено'):'Меню и цены синхронизирует оператор платформы'}</p><div class="actions">${button('Настроить','edit',`data-kind="brand" data-id="${b.id}"`)}${button('Оформление','brand-theme',`data-id="${b.id}"`)}${button('Зоны доставки','delivery-zones',`data-id="${esc(b.id)}"`)}</div></div></article>`).join('')}</div><div class="section-space">${panel('Заведения',table(['Название','Бренд','Получение','Адрес',''],overview.branches.map(b=>[esc(b.data.name),esc(brandName(b.data.brandId)),Object.entries(b.data.modes).filter(([,v])=>v).map(([k])=>esc(label(k))).join(', '),esc(b.data.address||'Не указан'),button('Изменить','edit',`data-kind="branch" data-id="${b.id}"`)])))}</div>`;
-    }else if(page==='legalEntity'){
-      pageRows=await api(endpoint('legalEntity'));
-      target.innerHTML=heading('Продавцы','Юридические лица и ИП вашего бизнеса.',button('+ Продавец','create','data-kind="legalEntity"',true))+notice('Реквизиты не подключают банк','Владелец может настроить терминал в разделе «Интеграции».')+panel('Продавцы',table(['Название','ИНН','Адрес',''],pageRows.map(r=>[esc(r.data.name),esc(r.data.inn),esc(r.data.address),button('Изменить','edit',`data-kind="legalEntity" data-id="${r.id}"`)])));
-    }else if(page==='catalog'){
-      target.innerHTML=heading('Публикация меню','Снимок → предпросмотр → публикация в приложении и на сайте.')+notice('Публикация витрины','Цены и фотографии из iiko. Перед отправкой заказа сервер проверяет стоимость и доступность.')+panel('Бренды',table(['Бренд','Действие'],overview.brands.map(b=>[esc(b.data.name),button('Предпросмотр и публикация','preview-catalog',`data-id="${b.id}"`)+button('Родительские категории','menu-parents',`data-id="${esc(b.id)}"`)+button('Видео первого экрана','cover-video',`data-id="${b.id}"`)+button('Блюда и видео','menu-videos',`data-id="${b.id}"`)+button('Проверить цену и наличие','check-menu-item',`data-id="${b.id}"`)])));
-    }else if(page==='push'){
-      const path=endpoint('push'),data=await api(path);
-      const groups={all:'Все подписчики',personal:'Один покупатель',new:'Без завершённых заказов',regular:'От трёх завершённых заказов',inactive:'Без повторных заказов 30 дней'};
-      target.innerHTML=heading('Уведомления','Только для подписчиков акций. Время указано по вашему часовому поясу.')+
-        (data.enabled?'':notice('Firebase не настроен','Отправка недоступна до подключения FCM.',true))+
-        panel('Новая рассылка',`<form id="pushForm">
-        <label>Заголовок<input required name="title" maxlength="80"></label>
-        <label>Сообщение<textarea required name="body" maxlength="250"></textarea></label>
-        <label>Получатели<select name="audience">${Object.entries(groups).map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('')}</select></label>
-        <label hidden>Телефон<input type="tel" name="phone"></label>
-        <label>Дата и время (пусто — сразу)<input type="datetime-local" name="due"></label>
-        <button type="submit" ${data.enabled?'':'disabled'}>Создать рассылку</button></form>`)+
-        panel('История',table(['Заголовок','Аудитория','Время','Принято FCM / всего','Ошибки',''],data.jobs.map(j=>[esc(j.title),groups[j.audience],new Date(j.due).toLocaleString('ru'),j.sent+' / '+j.total,j.failed,j.cancelled?'Отменена':j.expanded&&j.sent===j.total?'Завершена':'<button data-stop="'+esc(j.id)+'">Отменить</button>'])));
-      const form=$('#pushForm');
-      form.elements.audience.onchange=()=>{const el=form.elements.phone;el.required=form.elements.audience.value==='personal';el.parentNode.hidden=!el.required;};
-      form.onsubmit=async e=>{
-        e.preventDefault();const body=Object.fromEntries(new FormData(form));
-        if(body.due)body.due=new Date(body.due).toISOString();else delete body.due;
-        if(!confirm('Подтвердить рассылку: '+groups[body.audience]+'?'))return;
-        form.querySelector('button').disabled=true;
-        try{await api(path,{method:'POST',body});location.reload();}catch(err){alert(err.message);form.querySelector('button').disabled=false;}
+      overview=snapshot;
+      const ctx=context();
+      const business=(rows=[],plans=[])=>{
+        if(!target.isConnected)return;
+        UnagiAdmin.business(target,{...ctx,page,rows,plans});
       };
-      target.querySelectorAll('[data-stop]').forEach(b=>b.onclick=async()=>{try{await api(path+'/'+b.dataset.stop+'/cancel',{method:'POST',body:{}});location.reload();}catch(err){alert(err.message);}});
-    }else if(page==='loyalty'){
-      pageRows=await api(endpoint('promo'));target.innerHTML=heading('Лояльность','Баланс, начисления и списания — в iikoCard.',button('+ Промокод','create','data-kind="promo"',true))+notice('iikoCard пока не подключён','Лимиты сохраняются, но не создают собственный бонусный баланс. Промокод начнёт работать только после подтверждённой интеграции с iikoCard.',true)+panel('Лимиты применения бонусов',table(['Бренд','Лимит на заказ',''],overview.brands.map(b=>[esc(b.data.name),b.data.bonusLimit+(b.data.bonusLimitType==='percent'?' %':' бонусов'),button('Изменить','edit',`data-kind="brand" data-id="${b.id}"`)])))+panel('Промокоды',pageRows.length?table(['Код','Название','Бренд',''],pageRows.map(r=>[esc(r.data.code),esc(r.data.name),esc(brandName(r.data.brandId)),button('Настроить','edit',`data-kind="promo" data-id="${r.id}"`)])):empty('Промокоды ещё не добавлены','Настройте соответствие акции iikoCard'));
-    }else if(page==='guests'||page==='segments'){
-      await guestPage(target,undefined,guestViews[page]);
-    }else if(page==='guestSync'){
-      await guestSettings(target);
-    }else if(page==='appSettings'){await renderAppIcons({target,path:endpoint('app-icons'),api,heading,panel,toast});}
-    else if(page==='appearance'){await appearance(target);}
-    else if(page==='reports'){
-      const r=await api(endpoint('reports?'+reportQuery()));target.innerHTML=heading('Аналитика','Показатели заказов приложения. Время — Москва.',button('↓ Экспорт CSV','export','',true))+`<form id="filters" class="filter-row"><label>С<input type="date" name="from" value="${filters.from}" required></label><label>По<input type="date" name="to" value="${filters.to}" required></label><label>Данные<select name="mode"><option value="live" ${mode==='live'?'selected':''}>Реальные</option></select></label><button class="btn primary" type="submit">Применить</button></form>`+stats(r.summary)+panel('Динамика суммы заказов','<div class="panel-body">'+chart(r.byDay)+'</div>')+`<div class="equal-columns">${[['По брендам',r.byBrand,true,'brand'],['По точкам',r.byBranch,true,'branch'],['Статусы заказов',r.byStatus,false,'status'],['Способы оплаты',r.byPayment,false,'method'],['Способы получения',r.byFulfillment,false,'fulfillment'],['Заказы по часам',r.byHour,false,'hour'],['Популярные блюда · выполненные',r.products,true,'product']].map(([title,data,m,kind])=>panel(title,bars(data,m,kind))).join('')}</div><p class="report-note">${esc(r.coverage)}. «Сумма заказов» включает отменённые; оплаченная сумма и возвраты считаются отдельно.</p>`+notice('Дополнительные отчёты требуют данных',r.unavailable.join('. '));
-    }else if(page==='team'){
-      pageRows=await api(endpoint('users'));target.innerHTML=heading('Команда','Доступ сотрудников ограничен вашим бизнесом.',button('+ Сотрудник','new-user','',true))+panel('Пользователи',table(['Имя','Почта','Роль','Состояние',''],pageRows.map(u=>[esc(u.name),esc(u.email),esc(label(u.role)),pill(u.active?'Активен':'Отключён',u.active?'':'warn'),u.id!==user.id&&(u.role!=='owner'||user.role==='platform')?button(u.active?'Отключить':'Включить','user-active',`data-id="${u.id}" data-active="${!u.active}"`):'Вы'])));
-    }else if(page==='billing'){
-      const [plans,invoices]=await Promise.all([api(endpoint('tariff')),api(endpoint('invoices'))]);pageRows=invoices;
-      target.innerHTML=heading('Тариф и счета','История условий обслуживания и оплаты платформы.',user.role==='platform'?button('+ Тариф','create','data-kind="tariff"')+button('+ Счёт','new-invoice','',true):'')+notice('Просрочка не отключает приложение','Напоминания отправляются владельцу. Ограничения может включить только оператор платформы вручную.')+panel('Тарифы',plans.length?table(['С даты','Модель','Стоимость','Внедрение'],plans.map(p=>[esc(p.data.effectiveFrom),p.data.type==='subscription'?'Подписка':'Процент с заказов',p.data.type==='subscription'?rub(p.data.monthly):p.data.commissionBps/100+' %',rub(p.data.implementation)])):empty('Тариф пока не назначен','Его назначит оператор платформы'))+panel('Счета',invoices.length?table(['Период','Сумма','Срок','Статус',''],invoices.map(i=>[esc(i.period),rub(i.amount),date(i.due_at),pill(label(i.status),i.status==='unpaid'?'warn':''),user.role==='platform'&&i.status==='unpaid'?button('Отметить оплату','invoice-paid',`data-id="${i.id}"`):''])):empty('Счетов пока нет','После назначения тарифа оператор может сформировать счёт'));
-    }else if(page==='integrations'){
-      target.innerHTML=heading('Интеграции','Доступы хранятся на сервере в зашифрованном виде.')+notice('Подключение и проверка — отдельные этапы','Наличие ключа ещё не означает готовность реальных заказов, чеков, возвратов или списания бонусов.')+`<div class="cards">${overview.brands.map(b=>`<article class="brand-card"><div class="brand-info"><h2>${esc(b.data.name)}</h2><p class="sub">iiko: ${overview.integrations.some(i=>i.id==='iiko_'+b.id)?'ключ сохранён':'нет ключа'}<br>Т-Банк: ${overview.integrations.some(i=>i.id==='tbank_'+b.id)?'доступ сохранён':'нет доступа'}</p><div class="actions">${button('Ключ iiko','credentials',`data-provider="iiko" data-id="${b.id}"`)}${button('Настроить Т-Банк','credentials',`data-provider="tbank" data-id="${esc(b.id)}"`)}${button('Проверить iiko','check-iiko',`data-id="${b.id}"`)}${button('Снимок меню','menu-preview',`data-id="${b.id}"`)}</div></div></article>`).join('')}</div>`;
-      await messengerPanel(target);
-    }else if(page==='audit'){
-      pageRows=await api(user.role==='platform'?'/platform/audit':endpoint('audit'));target.innerHTML=heading('Журнал действий','Кто и когда менял настройки или обрабатывал заказы.')+panel('Последние 200 событий',pageRows.length?table(['Время','Действие','Объект','Сотрудник'],pageRows.map(e=>[date(e.created_at),`<span class="log-line">${esc(e.action)}</span>`,esc(e.target),esc(e.actor.slice(0,8))])):empty('Событий пока нет','Операции будут записываться автоматически'));
-    }else if(page==='mail'){
-      pageRows=await api('/platform/mail');target.innerHTML=heading('Почтовые уведомления','Письма об оплате и результаты отправки.',button('Сформировать напоминания','queue-mail','',true))+notice('Отправка отключена до настройки SMTP','Сейчас можно проверять очередь. Включение отправки требует адреса отправителя и доступа к почтовому сервису.')+panel('Очередь',pageRows.length?table(['Дата','Получатель','Тема','Статус'],pageRows.map(m=>[date(m.created_at),esc(m.recipient),esc(m.subject),pill(label(m.status),m.status==='unknown'?'bad':'warn')])):empty('Очередь пуста','Напоминания создаются по неоплаченным счетам после срока оплаты'));
-    }else if(page==='security'){
-      renderSecurity(target);
+      switch(page){
+        case 'overview':{
+          const [report,orders]=await Promise.all([
+            allowed('reports')?api(endpoint('reports?'+reportQuery())):null,api(endpoint('orders?mode='+mode))
+          ]);
+          return UnagiAdmin.dashboard(target,{...ctx,orders,report});
+        }
+        case 'tenants':{
+          const rows=await api('/platform/tenants');
+          if(target.isConnected)tenants=rows;
+          return business(rows);
+        }
+        case 'invitations':return business(await api('/platform/invitations'));
+        case 'orders':
+          target.innerHTML='<div id="order-search"></div><div class="order-statuses" aria-label="Статусы заказов"></div><div id="order-results" aria-live="polite"></div>';
+          UnagiAdmin.filters($('#order-search'),{values:orderFilters,branches:overview.branches,drill:reportDrill,from:filters.from,to:filters.to});
+          await loadOrderResults();
+          return;
+        case 'deletionRequests':return business(await api(endpoint('account-deletion-requests')));
+        case 'brands':case 'catalog':return business();
+        case 'legalEntity':return business(await api(endpoint('legalEntity')));
+        case 'push':case 'appSettings':case 'guestSync':{
+          const [path,draw]={
+            push:[endpoint('push'),UnagiAdmin.push],
+            appSettings:[endpoint('app-icons'),UnagiAdmin.icons],
+            guestSync:[endpoint('guest-segments/sync/settings'),UnagiAdmin.sync]
+          }[page];
+          return draw(target,{...ctx,path,data:await api(path)});
+        }
+        case 'loyalty':return business(await api(endpoint('promo')));
+        case 'guests':case 'segments':return await guestPage(target,undefined,guestViews[page]);
+        case 'appearance':return await appearance(target);
+        case 'reports':return UnagiAdmin.reports(target,{...ctx,report:await api(endpoint('reports?'+reportQuery())),filters});
+        case 'team':return business(await api(endpoint('users')));
+        case 'billing':{
+          const [rows,plans]=await Promise.all([api(endpoint('invoices')),api(endpoint('tariff'))]);
+          return business(rows,plans);
+        }
+        case 'integrations':
+          business();
+          return await messengerPanel($('#messengers'));
+        case 'audit':return business(await api(user.role==='platform'?'/platform/audit':endpoint('audit')));
+        case 'mail':return business(await api('/platform/mail'));
+      }
+    }catch(error){
+      if(target.isConnected)target.innerHTML=heading('Не удалось загрузить раздел',error.message,button('Повторить','refresh'));
+    }finally{
+      if(target.isConnected)checkDelays();
     }
-  }catch(e){$('#content').innerHTML=heading('Не удалось загрузить раздел',e.message,button('Повторить','refresh'));}}
-  const brandName=id=>overview?.brands.find(b=>b.id===id)?.data.name||id;
-  const branchName=id=>overview?.branches.find(b=>b.id===id)?.data.name||id;
-  const modeFilter=()=>`<div class="filter-row"><label>Режим<select id="orders-mode"><option value="sandbox" ${mode==='sandbox'?'selected':''}>Тестовые заказы</option><option value="live" ${mode==='live'?'selected':''}>Реальные заказы</option></select></label></div>`;
+  }
   const orderStatusOptions=['new','unconfirmed','accepted','preparing','ready','delivering','delivered','closed','completed','preorders','cancelled','transferred','sending','review','rejected'];
   document.addEventListener('input',e=>{
     if(!user)return;
@@ -182,15 +153,15 @@
   function captureOrderFilters(){const f=$('#order-filters');if(f)orderFilters={...orderFilters,...formData(f)};}
   async function loadOrderResults(){
     remember();const request=++orderRequest,target=$('#order-results');if(!target)return;
-    UnagiOrders.statuses($('.order-statuses'),orderStatusOptions,orderStatuses,!!orderFilters.preorders,!!reportDrill,label);
+    UnagiAdmin.statuses($('.order-statuses'),orderStatusOptions,orderStatuses,!!orderFilters.preorders,!!reportDrill,label);
     const params=new URLSearchParams({mode,page:orderPage,...Object.fromEntries(Object.entries(orderFilters).filter(([,v])=>v)),statuses:orderStatuses.join(',')});
     target.setAttribute('aria-busy','true');
     try{const result=params.has('phone')
       ?await api(endpoint('orders/search'),{method:'POST',body:Object.fromEntries(params)})
       :await api(endpoint('orders?'+params));if(request!==orderRequest||!target.isConnected)return;
-      orderPage=result.page;pageRows=result.orders;remember();
-      UnagiOrders.results(target,result,!!orderFilters.preorders,reportDrill,{rub,label,orderDate});
-    }catch(error){if(request===orderRequest&&target.isConnected)UnagiOrders.failure(target,error.message);}finally{if(request===orderRequest)target.removeAttribute('aria-busy');}
+      orderPage=result.page;remember();
+      UnagiAdmin.results(target,result,!!orderFilters.preorders,reportDrill,{rub,label,orderDate});
+    }catch(error){if(request===orderRequest&&target.isConnected)UnagiAdmin.failure(target,error.message);}finally{if(request===orderRequest)target.removeAttribute('aria-busy');}
   }
   async function editMenuParents(brand){
     const path=endpoint('menu-parents/'+encodeURIComponent(brand));
@@ -317,8 +288,8 @@
       finally{load.disabled=false;}
     };
   }
-  function dialog(title,body,submitText=null,submit=null){UnagiOrders.disposeDialog();modalSubmit=submit;$('#modal').innerHTML=`<div class="modal-backdrop"><section class="dialog" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="dialog-head"><h2>${esc(title)}</h2><button class="btn ghost" data-action="close" aria-label="Закрыть">✕</button></div><form id="dialog-form"><div class="dialog-body"><div id="dialog-error" class="error hidden"></div>${body}</div><div class="dialog-footer">${button('Закрыть','close')}${submitText?`<button class="btn primary" type="submit">${submitText}</button>`:''}</div></form></section></div>`;$('.dialog input, .dialog select, .dialog button')?.focus();}
-  function close(){UnagiOrders.disposeDialog();modalSubmit=null;$('#modal').innerHTML='';}
+  function dialog(title,body,submitText=null,submit=null){UnagiAdmin.disposeDialog();modalSubmit=submit;$('#modal').innerHTML=`<div class="modal-backdrop"><section class="dialog" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="dialog-head"><h2>${esc(title)}</h2><button class="btn ghost" data-action="close" aria-label="Закрыть">✕</button></div><form id="dialog-form"><div class="dialog-body"><div id="dialog-error" class="error hidden"></div>${body}</div><div class="dialog-footer">${button('Закрыть','close')}${submitText?`<button class="btn primary" type="submit">${submitText}</button>`:''}</div></form></section></div>`;$('.dialog input, .dialog select, .dialog button')?.focus();}
+  function close(){UnagiAdmin.disposeDialog();modalSubmit=null;$('#modal').innerHTML='';}
   const field=(key,title,value='',type='text',extra='')=>`<label class="field"><span>${esc(title)}</span><input name="${key}" type="${type}" value="${esc(value)}" ${extra}></label>`;
   const select=(key,title,value,options)=>`<label class="field"><span>${esc(title)}</span><select name="${key}">${options.map(([v,n])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`;
   const check=(key,title,value)=>`<label class="field check"><input name="${key}" type="checkbox" ${value?'checked':''}><span>${esc(title)}</span></label>`;
@@ -382,15 +353,14 @@
     if(brand!==selectedBrand||!form.isConnected)throw new Error('Бренд изменился. Откройте настройки заново.');
     themeRecord=updated;
   }
-  function paletteButtons(){
-    return `<div class="panel-body"><h3>Цветовые профили</h3><div class="palette-grid">${palettes.map((p,i)=>`<button type="button" class="palette-btn" data-action="palette" data-id="${i}"><span></span>${p.name}</button>`).join('')}</div><p class="sub">Выберите профиль или измените любой цвет вручную. Нажмите «Опубликовать», чтобы обновить приложение.</p></div>`;
-  }
   async function appearance(target){
     selectedBrand=overview.brands.some(b=>b.id===selectedBrand)?selectedBrand:overview.brands[0]?.id;
     if(!selectedBrand){target.innerHTML=heading('Оформление','Сначала создайте бренд');return;}
-    themeRecord=await api(endpoint('themes/'+selectedBrand));const d=themeRecord.data.draft;
-    const colors=[['background','Фон приложения'],['card','Фон карточек'],['text','Основной текст'],['muted','Вторичный текст'],['primary','Основные кнопки'],['onPrimary','Текст на кнопках'],['secondary','Акцентный фон'],['price','Цена']];
-    target.innerHTML=heading('Оформление приложения','Черновик можно проверить перед публикацией.',button('Опубликовать','publish-theme','',true))+`<div class="filter-row">${select('brand','Бренд',selectedBrand,brandOptions()).replace('<select','<select id="theme-brand"')}</div><div class="theme-layout"><section class="panel"><div class="panel-head"><h2>Настройки бренда</h2>${pill(themeRecord.data.version?'Версия '+themeRecord.data.version:'Не опубликовано','warn')}</div><form id="theme-form">${paletteButtons()}<div class="panel-body form-grid">${colors.map(([k,t])=>`<label class="field"><span>${esc(t)}</span><div class="color-pair"><input type="color" name="${k}" value="${esc(d[k])}"><input type="text" data-hex="${k}" aria-label="${esc(t)} HEX" value="${esc(d[k])}" maxlength="7" pattern="#[a-fA-F0-9]{6}" required></div></label>`).join('')}${field('radius','Скругление карточек, px',d.radius,'number','min="0" max="32" required')}${select('layout','Расположение',d.layout,[['grid','Сетка'],['list','Список']])}${field('headline','Заголовок',d.headline,'text','maxlength="100"')}${field('logo','Логотип: HTTPS URL',d.logo,'url')}${field('cover','Обложка: HTTPS URL',d.cover,'url')}</div><div class="panel-body"><div class="actions"><button class="btn primary" type="submit">Сохранить черновик</button>${themeRecord.data.history.length>1?button('Вернуть предыдущую версию','restore-theme'):''}</div><p class="sub">Предпросмотр показывает цвета и основные элементы. Изменение иконки установленного приложения требует новой сборки.</p></div></form></section><div><div class="phone" id="phone-preview"><div class="phone-status">9:41　　● ▰</div><div class="phone-logo">${esc(brandName(selectedBrand))}</div><div class="phone-hero" id="preview-headline">${esc(d.headline)}</div><h3>Что попробуем?</h3><div class="section-space phone-grid"><div class="phone-product"><div class="phone-art">🍣</div>Филадельфия<div class="phone-price">590 ₽</div><div class="phone-button">В корзину</div></div><div class="phone-product"><div class="phone-art">🍱</div>Вечер вдвоём<div class="phone-price">1 490 ₽</div><div class="phone-button">В корзину</div></div></div></div><p class="report-note">Условный предпросмотр, не реальные цены бренда.</p></div></div>`;paintTheme(d);
+    const theme=await api(endpoint('themes/'+selectedBrand));
+    if(!target.isConnected)return;
+    themeRecord=theme;
+    UnagiAdmin.theme(target,{...context(),selectedBrand,palettes,theme:theme.data});
+    paintTheme(theme.data.draft);
   }
   function paintTheme(d){
     document.querySelectorAll('.palette-btn').forEach(button=>{
@@ -401,20 +371,22 @@
     const p=$('#phone-preview');if(!p)return;for(const [key,value] of Object.entries(d))if(/^#[0-9a-f]{6}$/i.test(String(value)))p.style.setProperty('--preview-'+(key==='background'?'bg':key.toLowerCase()),value);p.style.setProperty('--preview-radius',Math.min(32,Math.max(0,Number(d.radius)))+'px');const [r,g,b]=d.secondary.slice(1).match(/../g).map(x=>parseInt(x,16));
     $('#preview-headline').style.color=r*.299+g*.587+b*.114>150?'#191919':'#ffffff';
     $('#preview-headline').textContent=d.headline||'';}
-  async function orderDialog(orderId){const o=await api(endpoint('orders/'+orderId));const transition={new:['accepted','cancelled'],accepted:['preparing','cancelled'],preparing:['ready','cancelled'],ready:['delivering','completed','cancelled'],delivering:['completed','cancelled'],completed:[],cancelled:[]};const actions=o.mode==='sandbox'?[...(transition[o.status]||[]),...(o.payment_status==='unpaid'&&o.status!=='cancelled'?['mark_paid']:[]),...(o.payment_status==='paid'&&['platform','owner','manager'].includes(user.role)?['refund']:[])]:[];
+  async function orderDialog(orderId){
+    const target=$('#content'),scope=tenant;
+    const o=await api(endpoint('orders/'+orderId));
+    if(!target?.isConnected||tenant!==scope)return;
+    const transition={new:['accepted','cancelled'],accepted:['preparing','cancelled'],preparing:['ready','cancelled'],ready:['delivering','completed','cancelled'],delivering:['completed','cancelled'],completed:[],cancelled:[]};const actions=o.mode==='sandbox'?[...(transition[o.status]||[]),...(o.payment_status==='unpaid'&&o.status!=='cancelled'?['mark_paid']:[]),...(o.payment_status==='paid'&&['platform','owner','manager'].includes(user.role)?['refund']:[])]:[];
     dialog('Заказ '+(o.data.number!=null?'№ '+o.data.number:'без номера'),'<div id="order-details"></div>',
       actions.length?'Выполнить тестовое действие':null,async form=>{
         await api(endpoint('orders/'+o.id+'/action'),{method:'POST',body:{...formData(form),revision:o.revision}});
         close();toast('Тестовый заказ обновлён');await loadPage();
       });
-    UnagiOrders.details($('#order-details'),o,{rub,label,orderDate,date},actions);
+    UnagiAdmin.details($('#order-details'),o,{rub,label,orderDate,date},actions);
   }
-  async function loginPage(){UnagiOrders.dispose();user=null;$('#app').innerHTML=`<div class="login"><section class="login-story"><div class="wordmark"><img src="/assets/unagi-logo.png" alt="UNAGI"></div><div><div class="eyebrow">Одно пространство для вашего бизнеса</div><h1>Больше внимания<br>вашим гостям.</h1><p>Заказы, бренды и работа заведений — в одном кабинете. Всё под контролем, от первого блюда до последнего заказа.</p></div><footer>UNAGI · кабинет бизнеса</footer></section><section class="login-form"><form id="login" class="login-box"><span class="login-badge">Кабинет бизнеса</span><h2>С возвращением</h2><p class="sub">Войдите с учётной записью сотрудника.</p><div id="login-error" class="error hidden"></div>${field('email','Электронная почта','','email','required autocomplete="username"')}${field('password','Пароль','','password','required autocomplete="current-password"')}<button class="btn primary" type="submit">Войти в кабинет →</button><p class="account-note">Используйте доступ, выданный администратором вашего бизнеса.</p></form></section></div>`;}
+  async function loginPage(){UnagiAdmin.dispose();user=null;UnagiAdmin.auth($('#app'),false);}
   let invitationToken=new URLSearchParams(location.hash.slice(1)).get('invite');
   if(invitationToken)history.replaceState(null,'',location.pathname);
-  function invitationPage(){
-    $('#app').innerHTML=`<main class="login-form"><form id="accept-invitation" class="login-box"><h1>Создать бизнес</h1><p>Регистрация владельца по приглашению. Приём заказов включит оператор после проверки.</p><div class="error hidden"></div>${field('name','Ваше имя','','text','required maxlength="100"')}${field('businessName','Название бизнеса','','text','required maxlength="120"')}${field('password','Пароль — от 14 символов','','password','required minlength="14" maxlength="200" autocomplete="new-password"')}<button type="submit" class="btn primary">Создать кабинет</button></form></main>`;
-  }
+  function invitationPage(){UnagiAdmin.dispose();UnagiAdmin.auth($('#app'),true);}
   async function initialize(){if(invitationToken){invitationPage();return;}try{user=await api('/auth/me');const expected='/business';if(location.pathname!==expected){location.replace(expected);return;}document.title=portalTitle()+' · UNAGI';if(user.role==='platform'){tenants=await api('/platform/tenants');tenant=tenants[0]?.id||'unagi';}else tenant=user.tenantId;restore(true);await loadPage();}catch{loginPage();}}
   document.addEventListener('submit',async e=>{const form=e.target;e.preventDefault();const submit=form.querySelector('button[type=submit]');if(submit?.disabled)return;if(submit)submit.disabled=true;
     try{
@@ -611,81 +583,23 @@
     else if(a==='queue-mail'){const result=await api('/platform/mail/reminders',{method:'POST'});toast('Писем добавлено: '+result.queued);await loadPage();}
     else if(a==='export'){const response=await fetch('/api'+endpoint('reports?'+reportQuery()+'&format=csv'),{credentials:'same-origin'});if(!response.ok)throw new Error('Экспорт не выполнен');const url=URL.createObjectURL(await response.blob());const link=document.createElement('a');link.href=url;link.download='unagi-orders.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   }catch(error){toast(error.message);}finally{if(b.isConnected)b.disabled=false;}});
-  function navItem([key,icon,title]){
-    const link=(k,name,i='')=>`<button class="nav-link ${page===k?'active':''}" data-action="nav" data-page="${k}">${i?'<span class="ico">'+i+'</span>':''}${name}</button>`;
-    if(!['guests','appSettings'].includes(key))return link(key,title,icon);
-    const group=key==='guests'?[['guests','Гости'],['segments','Сегментация гостей']]:
-      [['appSettings','Настройки приложения'],...(user.role==='platform'?[['guestSync','Синхронизация гостей']]:[])];
-    return `<details class="nav-group" ${group.some(([k])=>page===k)?'open':''}>
-      <summary class="nav-link"><span class="ico">${icon}</span>${title}</summary>
-      <div>${group.map(([k,n])=>link(k,n)).join('')}</div></details>`;
-  }
-
-  const guestMetrics=[['registered','Регистрация в приложении'],['iiko','Есть в iiko'],['orders','Завершённых заказов'],
-    ['recent','Заказов за 30 дней'],['total','Потрачено, ₽'],['average','Средний чек, ₽'],['days','Дней с последнего заказа'],
-    ['first','Дата первого заказа'],['last','Дата последнего заказа'],['delivery','Доставок'],['pickup','Самовывозов'],
-    ['cancelled','Отменённых заказов'],['branch','Точка'],['brand','Бренд'],['product','Название блюда содержит'],['payment','Способ оплаты']];
-  const guestTemplates=[
-    ['Все гости',null],['Без регистрации',{field:'registered',value:false}],['В приложении',{field:'registered',value:true}],
-    ['Без заказов',{field:'orders',op:'eq',value:0}],['Постоянные',{field:'orders',op:'gte',value:3}],
-    ['Не заказывали 30 дней',{field:'days',op:'gte',value:30}],['Высокий чек',{field:'average',op:'gte',value:2000}]
-  ];
-  function ruleFields({field:key,op='gte',value}){
-    if(['registered','iiko'].includes(key))return select('value','Значение',String(value??true),[['true','Да'],['false','Нет']]);
-    if(['branch','brand'].includes(key))return select('value','Значение',value,(key==='branch'?overview.branches:overview.brands).map(b=>[b.id,b.data.name]));
-    if(['product','payment'].includes(key))return field('value','Значение',value,'text','required maxlength="180"');
-    const dateField=['first','last'].includes(key);
-    return select('op','Сравнение',op,[['gte',dateField?'С даты':'Не меньше'],['lte',dateField?'По дату':'Не больше'],['eq',dateField?'В дату':'Равно']])+
-      field('value','Значение',value??(dateField?'':1),dateField?'date':'number',dateField?'required':'required min="0" step="any"');
-  }
-  function guestRule(rule={field:'orders',op:'gte',value:1}){
-    return `<div class="guest-rule">${select('metric','Параметр',rule.field,guestMetrics)}<div class="rule-values">${ruleFields(rule)}</div>
-      ${button('✕','remove-rule','aria-label="Удалить условие"')}</div>`;
-  }
-  function readRules(form){
-    const rules=[...form.querySelectorAll('.guest-rule')].map(row=>{
-      const get=name=>row.querySelector('[name="'+name+'"]');
-      const field=get('metric').value,input=get('value'),op=get('op')?.value;
-      const value=['registered','iiko'].includes(field)?input.value==='true':input.type==='number'?input.valueAsNumber:input.value;
-      return {field,op,value};
-    });
-    return rules.length?{match:form.elements.match.value,rules}:undefined;
-  }
+  let guestRequest=0;
   async function guestPage(target,selected='',view){
+    const seq=++guestRequest;
     if(view)selected=view.saved||'';
     const path=endpoint('guest-segments'),builder=page==='segments';
     const {segments,sync}=await api(path);
-    if(!target.isConnected)return;
-    const saved=segments.find(x=>x.id===selected);
-    const controls=builder?button('+ Создать сегмент','guest-create','',true):button('Импорт CSV из iiko','guest-import')+button('Сегментация гостей','nav','data-page="segments"',true);
-    const info=builder?'Объединяйте условия и проверяйте состав сегмента перед сохранением. Список обновляется при каждом открытии.':
-      'Профили приложения, гости из заказов iiko и импорта CSV. Совпадающие номера объединены.'+(sync?.last_run?' Последняя синхронизация '+orderDate(sync.last_run)+' МСК.':'');
-    const tabs=builder?`<div class="guest-tabs">${guestTemplates.map(([name],i)=>button(name,'guest-template',`data-index="${i}"`)).join('')}</div>
-      <div class="guest-saved">${select('saved','Мои сегменты',selected,[['','Новый сегмент'],...segments.map(x=>[x.id,x.name])])}
-      ${saved?button('Дублировать','guest-copy')+button('Удалить','guest-delete'):''}</div>`:'';
-    const editor=builder?`<div class="guest-saved">${field('name','Название сегмента',saved?.name,'text','maxlength="80" placeholder="Например, постоянные гости"')}
-      ${select('match','Гость соответствует',saved?.definition.match,[['all','Всем условиям'],['any','Любому условию']])}</div>
-      <div id="guest-rules">${(saved?.definition.rules||[]).map(guestRule).join('')}</div>
-      <div class="guest-actions">${button('+ Условие','add-rule')}${button(saved?'Сохранить изменения':'Сохранить сегмент','guest-save','',true)}</div>
-      <p class="dim">Суммы и даты учитывают завершённые заказы. Время московское. Условия по блюду, точке, бренду и оплате проверяются по истории гостя.</p>`:'';
-    target.innerHTML=heading(builder?'Сегментация гостей':'Гости',info,controls)+
-      `<form id="guest-search" class="guest-editor">${tabs}${editor}<div class="guest-saved">
-      ${builder?'':select('registered','Регистрация в приложении','',[['','Все гости'],['yes','Зарегистрированы'],['no','Без регистрации']])}
-      ${field('number','Поиск по телефону','','tel','placeholder="+7 999 000-00-00"')}
-      ${select('sort','Сортировка','last',[['last','Последний заказ'],['first','Первый заказ'],['orders','Количество заказов'],['total','Сумма заказов'],['average','Средний чек']])}
-      <button class="btn primary" type="submit">${builder?'Показать гостей':'Найти'}</button>${button('Сбросить','guest-reset')}</div></form>
-      <div id="guest-results" aria-live="polite"></div>`;
-    const form=$('#guest-search'),results=$('#guest-results'),rules=$('#guest-rules');
-    if(view){
-      for(const field of ['number','sort','registered']){
-        if(form.elements[field]&&typeof view[field]==='string')form.elements[field].value=view[field];
-      }
-      if(builder&&view.definition?.rules){
-        form.elements.match.value=view.definition.match;
-        rules.innerHTML=view.definition.rules.map(guestRule).join('');
-      }
-    }
-    let request=0,displayed=[];
+    if(!target.isConnected||seq!==guestRequest)return;
+    const reload=id=>guestPage(target,id);
+    UnagiAdmin.guests(target,{...context(),selected,builder,view,path,segments,sync,reload,open:openGuest,
+      record:q=>{guestViews[page]=q;remember();},
+      importCsv:()=>importGuests(path,()=>reload()),
+      remove:saved=>dialog('Удалить сегмент?', '<p>«'+esc(saved.name)+'» исчезнет из списка. Все гости останутся в базе.</p>','Удалить',async()=>{
+        await api(path+'/'+saved.id+'?revision='+saved.revision,{method:'DELETE'});
+        close();
+        if(target.isConnected)await reload();
+      })
+    });
     function orderInformation(o){
       const delivery=o.mode==='delivery',pickup=o.mode==='pickup';
       const when=value=>value?orderDate(value):null;
@@ -741,73 +655,7 @@
         if(el)el.onclick=e=>{e.preventDefault();openGuest(g,n+step).catch(error=>toast(error.message));};
       }
     }
-    async function render(n=1){
-      const token=++request;
-      const body={page:n,segmentView:builder,number:form.elements.number.value.trim(),sort:form.elements.sort.value,
-        registered:form.elements.registered?.value,definition:builder?readRules(form):undefined};
-      const data=await api(path+'/search',{method:'POST',body});
-      if(!results.isConnected||token!==request)return;
-      guestViews[page]={...body,saved:selected};
-      remember();
-      displayed=data.guests;
-      const list=displayed.map((g,index)=>[`<button class="guest-link" data-action="guest-orders" data-index="${index}"><strong>${esc(g.anonymous?'Служебный номер':g.name||'Имя не указано')} ↗</strong><br>${esc(g.phone||'—')}</button>`,
-        pill(g.registered?'Да':'Нет',g.registered?'good':''),g.iiko?(g.registered?'iiko и приложение':'iiko'):'Приложение',
-        g.orders,rub(g.total),rub(g.average),g.last?orderDate(g.last):'—']);
-      const pages=Math.ceil(data.count/20);
-      results.innerHTML=panel('Гости · '+data.count,list.length?table(['Гость и телефон','В приложении','Источник','Заказов','Сумма','Средний чек','Последний заказ · МСК'],list):
-        empty('Гости не найдены','Измените условия или сбросьте фильтр'),`<span class="dim">В базе ${data.overall} · зарегистрированы ${data.registered}</span>`)+
-        (pages>1?`<nav class="orders-pagination">${button('Назад','guest-page',`data-n="${n-1}" ${n===1?'disabled':''}`)} ${n} / ${pages} ${button('Далее','guest-page',`data-n="${n+1}" ${n>=pages?'disabled':''}`)}</nav>`:'');
-    }
-    const safe=fn=>async e=>{try{await fn(e);}catch(error){toast(error.message);}};
-    form.onsubmit=safe(async e=>{e.preventDefault();e.stopPropagation();await render();});
-    form.onchange=safe(async e=>{
-      if(e.target.name==='saved')return guestPage(target,e.target.value);
-      if(e.target.name==='metric')e.target.closest('.guest-rule').querySelector('.rule-values').innerHTML=ruleFields({field:e.target.value});
-      if(['registered','sort'].includes(e.target.name)&&form.reportValidity())await render();
-    });
-    target.onclick=safe(async e=>{
-      const btn=e.target.closest('[data-action]');if(!btn)return;
-      const a=btn.dataset.action;
-      if(!a.startsWith('guest-')&&!['add-rule','remove-rule'].includes(a))return;
-      e.stopPropagation();e.preventDefault();
-      if(a==='guest-orders')return openGuest(displayed[Number(btn.dataset.index)]);
-      if(a==='guest-page'&&form.reportValidity())await render(Number(btn.dataset.n));
-      if(a==='guest-reset')return guestPage(target);
-      if(a==='guest-create'){await guestPage(target);target.querySelector('[name=name]')?.focus();}
-      if(a==='add-rule'){
-        if(rules.children.length>=20)return toast('Максимум 20 условий');
-        rules.insertAdjacentHTML('beforeend',guestRule());
-      }
-      if(a==='remove-rule')btn.closest('.guest-rule').remove();
-      if(a==='guest-template'||a==='guest-copy'){
-        const [name,rule]=guestTemplates[Number(btn.dataset.index)]||[];
-        await guestPage(target);
-        if(!target.isConnected)return;
-        const next=target.querySelector('form');
-        next.elements.name.value=rule?name:a==='guest-copy'?(saved.name+' (копия)').slice(0,80):'';
-        next.elements.match.value=a==='guest-copy'?saved.definition.match:'all';
-        next.querySelector('#guest-rules').innerHTML=(a==='guest-copy'?saved.definition.rules:rule?[rule]:[]).map(guestRule).join('');
-        next.requestSubmit();
-      }
-      if(a==='guest-save'){
-        if(!form.reportValidity())return;
-        const name=form.elements.name.value.trim(),definition=readRules(form);
-        if(!name){form.elements.name.focus();return toast('Введите название сегмента');}
-        if(!definition)return toast('Добавьте хотя бы одно условие');
-        btn.disabled=true;
-        try{
-          const entry=await api(saved?path+'/'+saved.id:path,{method:saved?'PUT':'POST',body:{name,definition,revision:saved?.revision}});
-          if(target.isConnected){await guestPage(target,entry.id);toast('Сегмент сохранён');}
-        }finally{btn.disabled=false;}
-      }
-      if(a==='guest-delete')dialog('Удалить сегмент?',`<p>«${esc(saved.name)}» исчезнет из списка. Все гости останутся в базе.</p>`,'Удалить',async()=>{
-        await api(path+'/'+saved.id+'?revision='+saved.revision,{method:'DELETE'});close();await guestPage(target);
-      });
-      if(a==='guest-import')importGuests(path,()=>guestPage(target));
-    });
-    await render(view?.page||1);
   }
-
   function parseGuestCsv(text){
     // GuestListReport contains unquoted line breaks inside the comment column.
     if(/^PhoneNumber;Name;Email;MagnetCards;Comment;WhenCreated\r?\n/.test(text)){
@@ -873,20 +721,6 @@
       }catch(error){map.textContent=error.message;}
     };
   }
-  async function guestSettings(target){
-    const path=endpoint('guest-segments/sync/settings'),data=await api(path);
-    target.innerHTML=heading('Синхронизация гостей','Настройка действует для выбранного бизнеса. В справочник попадают только новые номера из импортированных заказов iiko.')+
-      `<form class="guest-editor" id="sync-settings">${field('minutes','Интервал в минутах',data.minutes,'number','min="1" max="1440" required')}
-      <p class="dim">${data.last_run?'Последняя проверка '+orderDate(data.last_run)+' МСК · добавлено '+data.added:'Первая проверка ещё не выполнена'}</p>
-      <button class="btn primary" type="submit">Сохранить</button></form>`;
-    target.querySelector('form').onsubmit=async e=>{
-      e.preventDefault();e.stopPropagation();
-      try{await api(path,{method:'PUT',body:{minutes:e.target.elements.minutes.valueAsNumber}});toast('Интервал сохранён');}
-      catch(error){toast(error.message);}
-    };
-  }
-
-
   async function checkDelays(){
     const content=$('#content'),scope=tenant;
     if(!content||!user||!['platform','owner','manager','operator'].includes(user.role))return;

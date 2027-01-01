@@ -6,6 +6,6 @@ export default defineConfig({
   build: {
     outDir: '../backend/public/ui',
     emptyOutDir: false,
-    lib: {entry: 'src/pages/orders/index.tsx', name: 'UnagiOrders', formats: ['iife'], fileName: () => 'orders.js'},
+    lib: {entry: 'src/index.tsx', name: 'UnagiAdmin', formats: ['iife'], fileName: () => 'orders.js'},
   },
 });

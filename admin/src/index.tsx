@@ -1,0 +1,189 @@
+import type { ComponentType, ComponentProps } from 'react';
+import { render, type Identity } from './ui';
+import { Business } from './pages/business';
+import { Dashboard, Reports } from './pages/reports';
+import { Guests, Sync } from './pages/guests';
+import { Icons, Push, Theme } from './pages/settings';
+
+export { dispose, disposeDialog } from './ui';
+export { filters, statuses, failure, results, details } from './pages/orders';
+
+function mount<P extends object>(Component: ComponentType<P>) {
+  return (target: Element, props: P) => render(target, <Component {...props} />);
+}
+export const business = mount(Business),
+  dashboard = mount(Dashboard),
+  reports = mount(Reports);
+export const push = mount(Push),
+  icons = mount(Icons),
+  theme = mount(Theme),
+  sync = mount(Sync);
+let revision = 0;
+export function guests(target: Element, props: ComponentProps<typeof Guests>) {
+  render(target, <Guests key={++revision} {...props} />);
+}
+
+interface Shell {
+  page: string;
+  user: Identity;
+  nav: [string, string, string][];
+  tenant: string;
+  tenants: { id: string; name: string }[];
+  label: (s: string) => string;
+  portalTitle: string;
+}
+export function shell(target: Element, { nav, page, tenant, tenants, user, label, portalTitle }: Shell) {
+  const link = (key: string, name: string, icon?: string) => (
+    <button
+      key={key}
+      className={'nav-link ' + (page === key ? 'active' : '')}
+      data-action="nav"
+      data-page={key}
+    >
+      {icon && <span className="ico">{icon}</span>}
+      {name}
+    </button>
+  );
+  const platform = user.role === 'platform';
+  render(
+    target,
+    <div className="shell">
+      <aside className="sidebar">
+        <div className="wordmark">
+          <img src="/assets/unagi-logo.png" alt="UNAGI" />
+        </div>
+        <div className="side-label">{portalTitle}</div>
+        <nav>
+          {nav.map(([key, icon, title]) => {
+            if (!['guests', 'appSettings'].includes(key)) return link(key, title, icon);
+            const group =
+              key === 'guests'
+                ? [
+                    ['guests', 'Гости'],
+                    ['segments', 'Сегментация гостей'],
+                  ]
+                : [
+                    ['appSettings', 'Настройки приложения'],
+                    ...(platform ? [['guestSync', 'Синхронизация гостей']] : []),
+                  ];
+            return (
+              <details key={key} className="nav-group" open={group.some(([k]) => page === k)}>
+                <summary className="nav-link">
+                  <span className="ico">{icon}</span>
+                  {title}
+                </summary>
+                <div>{group.map(([k, n]) => link(k, n))}</div>
+              </details>
+            );
+          })}
+        </nav>
+        <div className="side-bottom">
+          {platform && (
+            <select
+              id="tenant-select"
+              className="tenant-select"
+              aria-label="Выбрать бизнес"
+              defaultValue={tenant}
+            >
+              {tenants.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <strong>{user.name}</strong>
+          {label(user.role)}
+          <br />
+          <button className="logout" data-action="logout">
+            Выйти из кабинета ↗
+          </button>
+        </div>
+      </aside>
+      <div className="main">
+        <div id="import-warning" role="alert" />
+        <main className="content" id="content">
+          <div className="loading">Загружаем данные…</div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+export function auth(target: Element, invitation: boolean) {
+  render(
+    target,
+    invitation ? (
+      <main className="login-form">
+        <form id="accept-invitation" className="login-box">
+          <h1>Создать бизнес</h1>
+          <p>Регистрация владельца по приглашению. Приём заказов включит оператор после проверки.</p>
+          <div className="error hidden"></div>
+          <label className="field">
+            <span>Ваше имя</span>
+            <input name="name" type="text" required maxLength={100} />
+          </label>
+          <label className="field">
+            <span>Название бизнеса</span>
+            <input name="businessName" type="text" required maxLength={120} />
+          </label>
+          <label className="field">
+            <span>Пароль — от 14 символов</span>
+            <input
+              name="password"
+              type="password"
+              required
+              minLength={14}
+              maxLength={200}
+              autoComplete="new-password"
+            />
+          </label>
+          <button type="submit" className="btn primary">
+            Создать кабинет
+          </button>
+        </form>
+      </main>
+    ) : (
+      <div className="login">
+        <section className="login-story">
+          <div className="wordmark">
+            <img src="/assets/unagi-logo.png" alt="UNAGI" />
+          </div>
+          <div>
+            <div className="eyebrow">Одно пространство для вашего бизнеса</div>
+            <h1>
+              Больше внимания
+              <br />
+              вашим гостям.
+            </h1>
+            <p>
+              Заказы, бренды и работа заведений — в одном кабинете. Всё под контролем, от первого блюда до
+              последнего заказа.
+            </p>
+          </div>
+          <footer>UNAGI · кабинет бизнеса</footer>
+        </section>
+        <section className="login-form">
+          <form id="login" className="login-box">
+            <span className="login-badge">Кабинет бизнеса</span>
+            <h2>С возвращением</h2>
+            <p className="sub">Войдите с учётной записью сотрудника.</p>
+            <div id="login-error" className="error hidden"></div>
+            <label className="field">
+              <span>Электронная почта</span>
+              <input name="email" type="email" required autoComplete="username" />
+            </label>
+            <label className="field">
+              <span>Пароль</span>
+              <input name="password" type="password" required autoComplete="current-password" />
+            </label>
+            <button className="btn primary" type="submit">
+              Войти в кабинет →
+            </button>
+            <p className="account-note">Используйте доступ, выданный администратором вашего бизнеса.</p>
+          </form>
+        </section>
+      </div>
+    )
+  );
+}

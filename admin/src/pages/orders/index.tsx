@@ -1,8 +1,7 @@
 import {Fragment} from 'react';
-import {flushSync} from 'react-dom';
-import {createRoot, type Root} from 'react-dom/client';
+import {render} from '../../ui';
 
-interface Order {
+export interface Order {
   id: string;
   status: string;
   payment_status: string;
@@ -88,7 +87,7 @@ function Amount({order:o,rub}: {order:Order;rub:Format['rub']}) {
   return <>{rub(amount)}{note && <div className="dim">{note}</div>}</>;
 }
 
-function List({orders,detail=false,label,orderDate,rub}: Format & {orders: Order[];detail?:boolean}) {
+export function List({orders,detail=false,label,orderDate,rub}: Format & {orders: Order[];detail?:boolean}) {
   const headers=['Заказ','Бренд / точка',...(detail?['Клиент','Телефон','Адрес / получение','Получение · МСК']:[]),'Создан','Сумма','Статус','Оплата'];
   return <div className="table-wrap"><table className="orders-table">
     <thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead>
@@ -124,19 +123,7 @@ function Pages({page,pages}:OrderPage) {
   </nav>;
 }
 
-const roots=new Map<Element,Root>();
-function render(target:Element, element:React.ReactNode) {
-  let root=roots.get(target);
-  if(!root){root=createRoot(target);roots.set(target,root);}
-  // The host's delegated listeners and restored scroll position use the DOM immediately.
-  flushSync(()=>root.render(element));
-}
-export function dispose(){
-  for(const root of roots.values())root.unmount();
-  roots.clear();
-}
 export function filters(target:Element,props:Filters){render(target,<Search {...props}/>);}
-export function recent(target:Element,orders:Order[],format:Format){render(target,<List orders={orders} {...format}/>);}
 export function statuses(target:Element,all:string[],selected:string[],planned:boolean,drill:boolean,label:Format['label']){
   render(target,<>
     <button className="btn" data-action="orders-status" data-status="" aria-pressed={!selected.length}>{planned?'В работе':'Все статусы'}</button>
@@ -222,8 +209,4 @@ function Details({order:o,format,actions}: {
 
 export function details(target:Element,order:FullOrder,format:Format & {date:(s:string)=>string},actions:string[]){
   render(target,<Details order={order} format={format} actions={actions}/>);
-}
-export function disposeDialog(){
-  const node=document.getElementById('order-details');
-  if(node){roots.get(node)?.unmount();roots.delete(node);}
 }

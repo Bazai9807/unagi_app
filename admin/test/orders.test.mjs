@@ -27,8 +27,15 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     let json=[];
     if(path==='/api/auth/me')json={id:'u',tenantId:'demo',role,name:'Тест',csrf:'test'};
     if(path==='/api/platform/tenants')json=[{id:'demo',name:'Тест'}];
-    if(path.endsWith('/overview'))json={integrations:[],brands:[],branches:[{id:'point',data:{name:'Точка'}}],capabilities:{orders:'live'}};
-    if(path.endsWith('/reports'))json={summary:{},byDay:[]};
+    if(path.endsWith('/overview'))json={integrations:[],brands:[{id:'brand',data:{name:'Бренд',active:true}}],branches:[{id:'point',data:{name:'Точка',brandId:'brand',modes:{}}}],capabilities:{orders:'live'}};
+    if(path.endsWith('/reports'))json={summary:{},byDay:[{label:'2027-01-01',value:1}],byBrand:[],byBranch:[{label:'Точка',value:1}],byStatus:[],byPayment:[],byFulfillment:[],byHour:[],products:[],unavailable:[]};
+    if(path.endsWith('/guest-segments'))json={segments:[],sync:null};
+    if(path.endsWith('/guest-segments/search'))json={guests:[],count:0,registered:0,overall:0};
+    if(path.endsWith('/guest-segments/sync/settings'))json={minutes:15,added:0};
+    if(path.endsWith('/themes/brand'))json={data:{draft:{secondary:'#ffffff'},history:[]}};
+    if(path.endsWith('/app-icons'))json={revision:2,rules:[],manual:[]};
+    if(path.endsWith('/customer-auth'))json={telegramDirect:{},telegram:{},whatsapp:{}};
+    if(path.endsWith('/push'))json={jobs:[],enabled:false};
     if(path.endsWith('/delays'))json=[{id:order.id,number:14,branch:'Точка',attention:'Проверить возврат оплаты'}];
     if(path.endsWith('/orders/sample'))json={...order,payment_status:'paid',total:12345,
       paymentReview:{kind:'manual',title:'Проверить возврат оплаты'},data:{...order.data,cancellationReason:'По просьбе клиента'}};
@@ -78,5 +85,49 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
   await page.locator('.order-statuses [data-action="orders-view"]').click();
   await page.locator('.order-statuses [data-action="orders-view"][aria-pressed=true]').waitFor();
   assert.equal(await page.locator('select[name=dateBy]').inputValue(),'delivery');
+  const nav=page.locator('.sidebar [data-action=nav]');
+  const pages=await nav.evaluateAll(links=>links.map(el=>el.dataset.page));
+  assert.equal(pages.includes('guestSync'),role==='platform');
+  for(const key of pages.filter(p=>p!=='orders'&&p!=='reports').concat('reports')){
+    await page.locator('.sidebar [data-page="'+key+'"]').dispatchEvent('click');
+    await page.waitForFunction(()=>document.querySelector('#content h1')||!document.querySelector('#content .loading'));
+    assert.deepEqual(errors,[],key+' '+errors.join(', '));
+    const title=await page.locator('#content h1').textContent();
+    assert.doesNotMatch(title,/Не удалось/,key);
+    if(key==='segments'){
+      await page.getByRole('button',{name:'Постоянные',exact:true}).click();
+      assert.equal(await page.locator('#guest-rules [name=value]').inputValue(),'3');
+      await page.locator('#guest-rules [name=metric]').selectOption('registered');
+      assert.equal(await page.locator('#guest-rules select[name=value]').inputValue(),'true');
+    }
+    if(key==='appSettings'){
+      await page.locator('#add-segment').click();
+      await page.locator('#segments [name=icon]').selectOption('roll12');
+      await page.locator('#add-threshold').click();
+      const request=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/app-icons'));
+      await page.locator('#thresholds input').fill('7');
+      await page.locator('#icon-settings button[type=submit]').click();
+      assert.deepEqual((await request).postDataJSON(),{revision:2,rules:[{days:7,icon:'sun'}],manual:[{segment:'new',icon:'roll12'}]});
+    }
+  }
+  await page.locator('button[data-kind=branch]').click();
+  await row.waitFor();
+  assert.equal(queries.at(-1).q.branchName,'Точка');
+  let release;
+  const paused=new Promise(resolve=>{release=resolve;});
+  await page.route('**/users',async route=>{
+    await paused;
+    await route.fulfill({status:503,json:{message:'unavailable'}});
+  });
+  const slow=page.waitForRequest('**/users');
+  await page.locator('.sidebar [data-page=team]').click();
+  await slow;
+  await page.locator('.sidebar [data-page=security]').click();
+  await page.locator('#content h1').waitFor();
+  const response=page.waitForResponse('**/users');
+  release();
+  await (await response).finished();
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  assert.equal(await page.locator('#content h1').textContent(),'Безопасность');
   assert.deepEqual(errors,[]);
 });
