@@ -2,7 +2,7 @@ import {bankModes,reserveBank,startBank,checkBank,pollBank} from './bank-checkou
 import {z} from 'zod';
 import {one,record} from './db.js';
 import {destination} from './order-details.js';
-import {hash,id,need,unseal,seal} from './security.js';
+import {hash,id,need,unseal,seal,keyedHash,phone} from './security.js';
 import {event} from './audit.js';
 import {paymentMappingId} from './payment-mappings.js';
 import {catalogItems} from './catalog-cart.js';
@@ -132,7 +132,7 @@ export async function prepare(db,config,customer,channel,raw){
   if(p.priceCategoryId||brand.data.priceCategoryId)order.priceCategoryId=p.priceCategoryId||brand.data.priceCategoryId;
   const guestDetails=seal({address:deliveryPoint?destination(deliveryPoint.address):p.address||p.name,
     comment:x.comment||'',cutlery:x.cutlery},config.key);
-  const data={guestDetails,estimatedAt:minutes?Date.now()+minutes*60000:null,brandName:brand.data.name,branchName:p.name,organizationId,terminalGroupId,fulfillment:x.mode,
+  const data={guestDetails,phoneHash:keyedHash(phone(order.phone),config.key),estimatedAt:minutes?Date.now()+minutes*60000:null,brandName:brand.data.name,branchName:p.name,organizationId,terminalGroupId,fulfillment:x.mode,
     methodName:payment.name||'Наличные',deliveryFeeMinor:fee,deliveryDiscountMinor:discountMinor,lines:estimate.lines.map(l=>({...l,productId:l.id,sum:l.totalMinor}))};
   if(lift)data.lines.push(lift.line);
   if(planned)Object.assign(data,{preorder:true,promisedAt:planned.at,estimatedAt:planned.at,scheduledAt:x.scheduledAt});

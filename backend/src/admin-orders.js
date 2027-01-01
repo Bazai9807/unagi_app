@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {rows,one} from './db.js';
-import {unseal,need} from './security.js';
+import {unseal,need,keyedHash} from './security.js';
 
 export const businessStatus=o=>o.status==='cancelled'&&o.data.cancellationReason==='Перенос на другую точку'?'transferred':o.status;
 const statuses=['new','sending','unconfirmed','accepted','preparing','ready','delivering','delivered','closed','completed','cancelled','transferred','rejected','review'];
@@ -18,6 +18,14 @@ async function matchingPhones(db,where,args,input,key){
   need(/^\+?[\d\s()\-]+$/.test(input)&&search.length>=3&&search.length<=11,400,'Введите от 3 до 11 цифр телефона');
   const ids=[];
   let after='';
+  // Imported Russian numbers already have the tenant-scoped lookup used to
+  // link profiles. Never index clear numbers or short, guessable fragments.
+  if(/^7\d{10}$/.test(search)){
+    const matches=await rows(db,`SELECT o.id FROM orders o WHERE ${where.join(' AND ')}
+      AND o.data->>'phoneHash'=$${args.length+1}`,[...args,keyedHash('+'+search,key)]);
+    for(const row of matches)ids.push(row.id);
+    where=[...where,"COALESCE(o.data->>'phoneHash','')=''"];
+  }
   // Only decrypt the relevant fields, in bounded batches, before pagination.
   for(;;){
     const batch=await rows(db,`SELECT o.id,o.data->>'guestDetails' AS guest,c.phone_encrypted

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {database} from '../src/db.js';
-import {id,seal} from '../src/security.js';
-import {reports} from '../src/reports.js';
+import {id,seal,keyedHash} from '../src/security.js';
+import {aggregateReports} from '../src/reports.js';
 import {adminOrders} from '../src/admin-orders.js';
 
 test('admin pagination isolates tenants and combines multiple statuses, dates and exact number',async t=>{
@@ -10,6 +10,8 @@ test('admin pagination isolates tenants and combines multiple statuses, dates an
  await db.query("INSERT INTO tenants(id,name,email) VALUES('a','A','a@a.a'),('b','B','b@b.b')");
  for(let n=0;n<45;n++){const uuid=id();await db.query(`INSERT INTO orders(id,tenant_id,brand_id,branch_id,idempotency_key,request_hash,status,payment_status,mode,data,total,created_at) VALUES($1,$2,'brand','point',$1,'x',$3,'paid','live',$4,100,'2026-12-23T12:00:00+03:00')`,[uuid,n===44?'b':'a',n%2?'ready':'closed',JSON.stringify({number:n,fulfillment:'delivery',brandName:'Brand',branchName:'Point',methodName:'Cash',refunded:n===3?25:0,lines:[{productId:n===3?'special':'regular',name:'Dish',sum:50,quantity:1}],guestDetails:seal({name:'Guest',phone:'+79990000001',address:'Address'},key)})]);}
  const first=await adminOrders(db,'a',{page:1},key);assert.equal(first.total,44);assert.equal(first.pages,3);assert.equal(first.orders.length,20);assert.equal(first.orders[0].customer.name,'Guest');assert.equal(first.orders[0].customer.phone,'+79990000001');
+ await db.query(`UPDATE orders SET data=data||$1::jsonb WHERE (data->>'number')::integer>=5`,
+   [JSON.stringify({phoneHash:keyedHash('+79990000001',key)})]);
  const byPhone=await adminOrders(db,'a',{phone:'8 (999) 000-00-01',page:3},key);
  assert.equal(byPhone.total,44);assert.equal(byPhone.orders.length,4);assert.equal(byPhone.totalMinor,4400);
  assert.equal((await adminOrders(db,'a',{phone:'0001',statuses:'ready'},key)).total,22);
@@ -28,7 +30,16 @@ test('admin pagination isolates tenants and combines multiple statuses, dates an
  await db.query("UPDATE orders SET status='cancelled',data=data||jsonb_build_object('cancellationReason',CASE WHEN data->>'number'='0' THEN 'Перенос на другую точку' ELSE 'Отказ клиента' END) WHERE tenant_id='a' AND data->>'number' IN ('0','1')");
  const transferred=await adminOrders(db,'a',{statuses:'transferred'},key);assert.equal(transferred.total,1);assert.equal(transferred.orders[0].status,'transferred');
  assert.equal((await adminOrders(db,'a',{statuses:'cancelled'},key)).total,1);
- const report=reports((await db.query("SELECT * FROM orders WHERE tenant_id='a'")).rows);assert.equal(report.summary.cancelled,1);assert.equal(report.summary.transferred,1);
+ const report=await aggregateReports(db,['a','live','2026-12-23','2026-12-23',null]);
+ assert.equal(report.summary.cancelled,1);assert.equal(report.summary.transferred,1);
+ assert.equal(report.summary.orders,44);
+ assert.equal(report.summary.refunds,25);
+ assert.equal(report.summary.orderValue,4400);
+ assert.deepEqual(report.byDay,[{label:'2026-12-23',value:4400}]);
+ assert.deepEqual(report.byHour,[{label:'12',value:44}]);
+ assert.equal(report.products.reduce((sum,i)=>sum+i.quantity,0),report.summary.completed);
+ const empty=await aggregateReports(db,['a','live','2026-12-23','2026-12-23','other']);
+ assert.deepEqual(empty.products,[]);assert.deepEqual(empty.byDay,[]);assert.equal(empty.summary.average,0);
  await assert.rejects(()=>adminOrders(db,'a',{page:1,statuses:'bad'},key));
 });
 
