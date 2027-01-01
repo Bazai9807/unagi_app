@@ -11,7 +11,7 @@ const rule=z.union([
   z.object({field:z.enum(['branch','product','payment','brand']),value:z.string().trim().min(1).max(180)}),
   z.object({field:z.enum(['first','last']),op:z.enum(['gte','lte','eq']),value:z.string().date()})
 ]);
-const definition=z.object({match:z.enum(['all','any']),rules:z.array(rule).min(1).max(20)});
+export const definition=z.object({match:z.enum(['all','any']),rules:z.array(rule).min(1).max(20)});
 const segment=z.object({name:z.string().trim().min(1).max(80),definition,revision:z.number().int().positive().optional()});
 const options=z.object({
   page:z.coerce.number().int().positive().max(1000000).default(1),

@@ -101,10 +101,10 @@ test('push consent, targeting, live changes, scheduled cancellation and logout',
     definition,
   ]);
   const custom = { title: 'Roll', body: 'Hello', audience: 'segment', segmentId, revision: 1 };
-  assert.deepEqual(await post(path + '/preview', custom), { guests: 0, devices: 0 });
+  assert.deepEqual(await post(path + '/preview', custom), { guests: 0, devices: 0, matched: 0 });
   await db.exec("UPDATE orders SET status='closed'");
   await tick();
-  assert.deepEqual(await post(path + '/preview', custom), { guests: 1, devices: 1 });
+  assert.deepEqual(await post(path + '/preview', custom), { guests: 1, devices: 1, matched: 1 });
   assert.equal(
     (await app.inject({ method: 'POST', url: path, payload: { ...custom, revision: 2 } })).statusCode,
     409
@@ -160,6 +160,51 @@ test('push consent, targeting, live changes, scheduled cancellation and logout',
   assert.deepEqual(
     [info.sent, info.received, info.opened, info.guests, info.reached, info.clicked, info.segment],
     [2, 2, 1, 1, 1, 1, 'VIP']
+  );
+  // Three eligible devices in total. Only the second guest has no orders.
+  await db.query("INSERT INTO customers VALUES('c2','unagi',$1,'hidden')", [
+    keyedHash('+79100000000', config.key),
+  ]);
+  await db.exec("INSERT INTO customer_sessions VALUES('s2','unagi','c2',now()+interval '1 day')");
+  await db.query(
+    "UPDATE push_devices SET session_id='s2',marketing=true WHERE token_id=(SELECT token_id FROM push_devices WHERE marketing=false)"
+  );
+  const inline = {
+    audience: 'segment',
+    segmentName: 'Новые',
+    definition: {
+      match: 'all',
+      rules: [
+        { field: 'orders', op: 'eq', value: 0 },
+        { field: 'registered', value: true },
+      ],
+    },
+  };
+  assert.deepEqual(await post(path + '/preview', inline), { guests: 1, devices: 1, matched: 1 });
+  assert.deepEqual(
+    await post(path + '/preview', { ...inline, definition: { ...inline.definition, match: 'any' } }),
+    { guests: 2, devices: 3, matched: 2 }
+  );
+  for (const payload of [
+    { ...inline, audience: 'all' },
+    { ...inline, segmentId, revision: 1 },
+    { ...inline, definition: { match: 'all', rules: [] } },
+  ]) {
+    assert.ok(
+      (await app.inject({ method: 'POST', url: path, payload: { title: 'Only', body: 'Test', ...payload } }))
+        .statusCode >= 400
+    );
+  }
+  const picked = await post(path, { ...inline, title: 'Only', body: 'No orders' });
+  const selected = [];
+  await dispatch(db, config, async (value) => {
+    selected.push(value);
+    return 'sent';
+  });
+  assert.deepEqual(selected, ['z'.repeat(64)]);
+  assert.equal(
+    (await one(db, "SELECT segment->>'name' AS name FROM push_jobs WHERE id=$1", [picked.id])).name,
+    'Новые'
   );
   await db.exec('DELETE FROM customer_sessions');
   assert.equal((await stats()).opened, 1);

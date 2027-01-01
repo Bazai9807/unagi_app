@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { segmentAudience } from './guest-segments.js';
+import { segmentAudience, definition as segmentDefinition } from './guest-segments.js';
 import { GoogleAuth } from 'google-auth-library';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -21,6 +21,8 @@ const campaign = z
     title: z.string().trim().min(1).max(80),
     body: z.string().trim().min(1).max(250),
     audience: z.enum(['all', 'new', 'regular', 'inactive', 'personal', 'segment']),
+    definition: segmentDefinition.optional(),
+    segmentName: z.string().trim().min(1).max(80).optional(),
     segmentId: z.string().uuid().optional(),
     revision: z.number().int().positive().optional(),
     image: z
@@ -32,6 +34,7 @@ const campaign = z
     due: z.string().datetime().optional(),
   })
   .strict();
+const preview = campaign.partial({ title: true, body: true });
 const labels = {
   preparing: 'Заказ готовится',
   review: 'Сумма уточняется',
@@ -54,12 +57,23 @@ async function customer(db, tenant, value, key) {
   need(row, 404, 'Покупатель не найден');
   return row.id;
 }
-async function resolveCampaign(db, req, t, config) {
-  const p = campaign.parse(req.body);
+async function resolveCampaign(db, req, t, config, schema = campaign) {
+  const p = schema.parse(req.body);
+  const inline = !!p.definition;
+  if (p.audience !== 'segment') {
+    need(!inline && !p.segmentId && !p.revision && !p.segmentName, 400, 'Уточните аудиторию рассылки');
+  } else if (inline) {
+    need(!p.segmentId && !p.revision, 400, 'Выберите один источник условий');
+  } else {
+    need(!p.segmentName, 400, 'Укажите условия сегмента');
+  }
+  need(!p.phone || p.audience === 'personal', 400, 'Проверьте получателя');
   if (p.audience === 'personal') need(p.phone, 400, 'Укажите номер телефона');
   const target = p.audience === 'personal' ? await customer(db, t, p.phone, config.key) : null;
   let segment = null;
-  if (p.audience === 'segment') {
+  if (inline) {
+    segment = { name: p.segmentName || 'По условиям', definition: p.definition };
+  } else if (p.audience === 'segment') {
     need(p.segmentId && p.revision, 400, 'Выберите сегмент');
     segment = await one(
       db,
@@ -139,7 +153,7 @@ async function history(db, t, q) {
       `SELECT count(distinct j.id)::int AS jobs,${measures} FROM push_jobs j LEFT JOIN push_delivery d ON d.job=j.id WHERE ${filter}`,
       args
     ),
-    rows(db, 'SELECT id,name,revision FROM guest_segments WHERE tenant_id=$1 ORDER BY name', [t]),
+    rows(db, 'SELECT id,name,revision,definition FROM guest_segments WHERE tenant_id=$1 ORDER BY name', [t]),
   ]);
   for (const job of jobs) if (job.kind === 'orders') job.title = labels[job.order_status] || job.title;
   return { enabled: !!project, jobs, summary, segments, page, kind };
@@ -159,11 +173,14 @@ export function registerPush(app, db, config) {
   });
   app.get(path, async (req) => history(db, await scope(req), req.query));
   app.post(path + '/preview', async (req) => {
-    const j = await resolveCampaign(db, req, await scope(req), config);
+    const j = await resolveCampaign(db, req, await scope(req), config, preview);
     const { sql, query, args } = recipients(j, config.key);
     return one(
       db,
-      sql + ' SELECT count(*)::int AS devices,count(DISTINCT s.customer_id)::int AS guests ' + query,
+      sql +
+        ' SELECT count(*)::int AS devices,count(DISTINCT s.customer_id)::int AS guests ' +
+        (j.segment ? ',(SELECT count(*)::int FROM filtered) AS matched ' : '') +
+        query,
       args
     );
   });

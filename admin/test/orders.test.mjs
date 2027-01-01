@@ -37,8 +37,8 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     if(path.endsWith('/themes/brand'))json={data:{draft:{secondary:'#ffffff'},history:[]}};
     if(path.endsWith('/app-icons'))json={revision:2,rules:[],manual:[]};
     if(path.endsWith('/customer-auth'))json={telegramDirect:{},telegram:{},whatsapp:{}};
-    if(path.endsWith('/push'))json={jobs:[{kind:'marketing',title:'Тестовая рассылка',segment:'VIP',guests:2,total:3,received:2,reached:1,sent:3,clicked:1,opened:1,failed:0,skipped:0,expanded:true,due:'2027-01-01T10:00:00Z'}],enabled:true,segments:[{name:'VIP',id:'s',revision:4}],kind:url.searchParams.get('kind')||'marketing',summary:{jobs:1,opened:1,received:2,sent:3,failed:0}};
-    if(path.endsWith('/push/preview'))json={guests:1,devices:2};
+    if(path.endsWith('/push'))json={jobs:[{kind:'marketing',title:'Тестовая рассылка',segment:'VIP',guests:2,total:3,received:2,reached:1,sent:3,clicked:1,opened:1,failed:0,skipped:0,expanded:true,due:'2027-01-01T10:00:00Z'}],enabled:true,segments:[{name:'VIP',id:'s',revision:4,definition:{match:'all',rules:[{field:'orders',op:'gte',value:5}]}}],kind:url.searchParams.get('kind')||'marketing',summary:{jobs:1,opened:1,received:2,sent:3,failed:0}};
+    if(path.endsWith('/push/preview'))json=request.postDataJSON().definition?.rules[0]?.value===500?{matched:4,guests:0,devices:0}:{matched:8,guests:1,devices:2};
     if(path.endsWith('/order-import-status'))json=[{synced:'2027-01-01T10:00:00Z',warning:false}];
     if(path.endsWith('/delays'))json=[{id:order.id,number:14,branch:'Точка',attention:'Проверить возврат оплаты'}];
     if(path.endsWith('/orders/sample'))json={...order,payment_status:'paid',total:12345,
@@ -145,10 +145,30 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
       await page.locator('.find input').clear();
     }
     if(key==='push'){
+      const reach=page.locator('.push-reach');
+      await reach.getByText('Гостей с подпиской').waitFor();
+      assert.match(await reach.innerText(),/В сегменте\s*8/);
+      if(process.env.UNAGI_UI_PREVIEWS&&role==='platform')await page.screenshot({path:process.env.UNAGI_UI_PREVIEWS+'/audience.png'});
+      await page.locator('.push-target [name=value]').fill('500');
+      await reach.getByText(/Нет доступных получателей/).waitFor();
+      assert.equal(await page.locator('#pushForm [type=submit]').isDisabled(),true);
+      await page.getByRole('button',{name:'Без заказов',exact:true}).click();
+      await page.locator('.push-target [name=match]').selectOption('any');
+      await page.getByRole('button',{name:'+ Условие',exact:true}).click();
+      await page.locator('.push-target [name=metric]').last().selectOption('branch');
+      await page.locator('#pushForm [name=title]').fill('Первый заказ');
+      await page.locator('#pushForm [name=body]').fill('Сообщение для сегмента');
+      const inline=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/push'));
+      page.once('dialog',d=>d.accept());
+      await page.locator('#pushForm [type=submit]').click();
+      const request=(await inline).postDataJSON();
+      assert.equal(request.audience,'segment');
+      assert.deepEqual(request.definition,{match:'any',rules:[{field:'orders',op:'eq',value:0},{field:'branch',value:'point'}]});
+      await page.waitForFunction(()=>document.querySelector('#pushForm [name=title]').value==='');
       await page.locator('#pushForm [name=title]').fill('Проверка');
       assert.match(await page.locator('.notification-phone').innerText(),/Проверка/);
       await page.locator('#pushForm [name=body]').fill('Фото в сообщении');
-      await page.locator('#pushForm [name=audience]').selectOption('seg:s');
+      await page.locator('.push-target [name=audience]').selectOption('seg:s');
       await page.locator('#pushForm input[type=file]').setInputFiles({name:'roll.png',mimeType:'image/png',buffer:await readFile(new URL('../../backend/public/unagi-roll.png',import.meta.url))});
       await page.locator('.push-picture').waitFor();
       const check=page.waitForRequest('**/push/preview');

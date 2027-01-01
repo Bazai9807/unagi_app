@@ -1,17 +1,7 @@
-import { useState, useRef, type FormEvent } from 'react';
+import { RuleEditor, definition, metrics, type Rule, type Definition, type Segment } from './guests';
+import { useEffect, useState, useRef, type FormEvent } from 'react';
 import { ImagePlus, RefreshCw, Send } from 'lucide-react';
-import {
-  type API,
-  type Context,
-  type Notify,
-  Action,
-  Header,
-  Panel,
-  Notice,
-  Table,
-  Empty,
-  failureText,
-} from '../ui';
+import { type API, type Context, type Notify, Header, Panel, Notice, Table, Empty, failureText } from '../ui';
 const audiences: Record<string, string> = {
   all: 'Все подписчики',
   personal: 'Один покупатель',
@@ -54,8 +44,28 @@ type Data = {
   summary: Counts & { jobs: number };
   kind: string;
   page: number;
-  segments: { id: string; name: string; revision: number }[];
+  segments: Segment[];
 };
+type Reach = { guests: number; devices: number; matched?: number };
+const initialRule: Rule = { field: 'orders', op: 'gte', value: 3 };
+const presets: [string, Rule][] = [
+  ['Постоянные', initialRule],
+  ['Без заказов', { field: 'orders', op: 'eq', value: 0 }],
+  ['Не заказывали 30 дней', { field: 'days', op: 'gte', value: 30 }],
+  ['Средний чек от 2 000 ₽', { field: 'average', op: 'gte', value: 2000 }],
+];
+function describe(r: Rule, overview: Context['overview']) {
+  const label = metrics.find(([id]) => id === r.field)?.[1];
+  const options = r.field === 'branch' ? overview.branches : r.field === 'brand' ? overview.brands : [];
+  const op = r.op === 'gte' ? '≥' : r.op === 'lte' ? '≤' : r.op === 'eq' ? '=' : '·';
+  const value =
+    typeof r.value === 'boolean'
+      ? r.value
+        ? 'Да'
+        : 'Нет'
+      : (options.find((o) => o.id === r.value)?.data.name ?? r.value);
+  return [label, op, value].join(' ');
+}
 function ctr(c: Counts) {
   return c.received
     ? new Intl.NumberFormat('ru', { style: 'percent', maximumFractionDigits: 1 }).format(
@@ -84,6 +94,7 @@ async function encode(file: File) {
 }
 export function Push({
   user,
+  overview,
   api,
   path,
   data,
@@ -92,13 +103,66 @@ export function Push({
 }: Context & { api: API; path: string; data: Data; toast: Notify; segmentId?: string }) {
   const [report, setReport] = useState(data),
     [notice, preview] = useState({ title: '', body: '' });
-  const [audience, choose] = useState(segmentId ? 'seg:' + segmentId : '');
+  const [audience, choose] = useState(segmentId ? 'seg:' + segmentId : 'custom');
+  const custom = audience === 'custom';
+  const [phone, setPhone] = useState(''),
+    [name, setName] = useState(''),
+    [match, setMatch] = useState('all');
+  const [rules, setRules] = useState([{ key: 0, rule: initialRule }]);
+  const counter = useRef(1),
+    editor = useRef<HTMLFieldSetElement>(null);
+  const [revision, changed] = useState(0);
+  const [counts, setCounts] = useState<Reach>(),
+    [error, setError] = useState('');
+  function selectGroup(id: string, def?: Definition, label = '') {
+    choose(id);
+    setPhone('');
+    setName(label.slice(0, 80));
+    setMatch(def?.match || 'all');
+    if (id === 'custom')
+      setRules((def?.rules || [initialRule]).map((rule) => ({ key: counter.current++, rule })));
+  }
   const [image, setImage] = useState(''),
     [busy, wait] = useState(false),
     [loading, load] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const { summary: c, kind = 'marketing', page = 1, jobs } = report;
   const saved = report.segments?.find((s) => 'seg:' + s.id === audience);
+  function getTarget() {
+    if (custom) {
+      const root = editor.current;
+      if (!root || !rules.length || root.querySelector(':invalid')) return;
+      const d = definition(root);
+      if (!d || d.rules.some((r) => typeof r.value === 'string' && !r.value.trim())) return;
+      return { audience: 'segment', definition: d };
+    }
+    if (saved) return { audience: 'segment', segmentId: saved.id, revision: saved.revision };
+    if (audience === 'personal')
+      return /^[78]\d{10}$/.test(phone.replace(/\D/g, '')) ? { audience, phone } : undefined;
+    if (audiences[audience]) return { audience };
+  }
+  const [target, setTarget] = useState<ReturnType<typeof getTarget>>();
+  useEffect(() => {
+    const next = getTarget();
+    setTarget(next);
+    setCounts(undefined);
+    setError('');
+    if (!next) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      api<Reach>(path + '/preview', { method: 'POST', body: next })
+        .then((r) => {
+          if (active) setCounts(r);
+        })
+        .catch((e) => {
+          if (active) setError(failureText(e));
+        });
+    }, 400);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [audience, phone, match, rules, saved, revision]);
   async function refresh(next = kind, n = page) {
     load(true);
     try {
@@ -127,18 +191,15 @@ export function Push({
     e.stopPropagation();
     const form = e.currentTarget;
     if (busy || !data.enabled) return;
-    if (!audience || (audience.startsWith('seg:') && !saved)) return toast('Выберите получателей');
-    const b = Object.fromEntries(new FormData(form)) as Record<string, string>;
-    if (b.due) b.due = new Date(b.due).toISOString();
-    else delete b.due;
-    const payload = {
-      ...b,
-      audience: saved ? 'segment' : audience,
-      ...(saved ? { segmentId: saved.id, revision: saved.revision } : {}),
-    };
+    const selected = getTarget();
+    if (!selected || !counts?.devices || JSON.stringify(selected) !== JSON.stringify(target))
+      return toast('Проверьте получателей');
+    const due = String(new FormData(form).get('due') || '');
+    const b = { ...notice, due: due ? new Date(due).toISOString() : undefined };
+    const payload = { ...b, ...selected, ...(custom && name.trim() ? { segmentName: name.trim() } : {}) };
     wait(true);
     try {
-      const counts = await api<{ guests: number; devices: number }>(path + '/preview', {
+      const counts = await api<Reach>(path + '/preview', {
         method: 'POST',
         body: payload,
       });
@@ -150,7 +211,13 @@ export function Push({
             b.title,
             b.body,
             image ? 'С изображением' : 'Без изображения',
-            'Получатели · ' + (saved?.name || audiences[audience]),
+            'Получатели · ' + (custom ? name.trim() || 'По условиям' : saved?.name || audiences[audience]),
+            ...(selected.definition
+              ? [
+                  match === 'all' ? 'Все условия' : 'Любое условие',
+                  ...selected.definition.rules.map((r) => describe(r, overview)),
+                ]
+              : []),
             'Сейчас гостей · ' + counts.guests + ' / устройств · ' + counts.devices,
             b.due ? 'Отправить ' + new Date(b.due).toLocaleString('ru') : 'Отправить сейчас',
             'Подтвердить рассылку?',
@@ -162,7 +229,7 @@ export function Push({
       form.reset();
       setImage('');
       preview({ title: '', body: '' });
-      choose('');
+      selectGroup('');
       toast('Рассылка добавлена в очередь');
       await refresh('marketing', 1);
     } catch (e) {
@@ -189,33 +256,22 @@ export function Push({
         title="Уведомления"
         user={user}
         description="Рассылки получают только гости, которые разрешили акции в приложении."
-      >
-        {user.role !== 'manager' && (
-          <Action action="nav" data-page="segments">
-            Сегментация гостей
-          </Action>
-        )}
-      </Header>
+      />
       {!data.enabled && (
         <Notice title="Firebase не настроен" warn>
           Отправка недоступна до подключения FCM.
         </Notice>
       )}
-      <div className="split-view">
-        <Panel title="Новая рассылка">
-          <form id="pushForm" onSubmit={submit}>
+      <Panel title="Кому отправить">
+        <fieldset className="push-target" ref={editor} disabled={busy}>
+          <div className="push-options">
             <label>
-              Получатели
-              <select
-                required
-                name="audience"
-                value={audience}
-                disabled={busy}
-                onChange={(e) => choose(e.target.value)}
-              >
+              Сегмент гостей
+              <select name="audience" value={audience} onChange={(e) => selectGroup(e.target.value)}>
                 <option value="" disabled>
-                  Выберите аудиторию
+                  Выберите получателей
                 </option>
+                <option value="custom">Свой сегмент по условиям</option>
                 {!!report.segments?.length && (
                   <optgroup label="Мои сегменты">
                     {report.segments.map((s) => (
@@ -226,23 +282,149 @@ export function Push({
                   </optgroup>
                 )}
                 <optgroup label="Стандартные группы">
-                  {Object.entries(audiences).map(([v, n]) => (
-                    <option key={v} value={v}>
-                      {n}
-                    </option>
-                  ))}
+                  {Object.entries(audiences)
+                    .filter(([id]) => id === 'personal' || id === 'all')
+                    .map(([v, n]) => (
+                      <option key={v} value={v}>
+                        {n}
+                      </option>
+                    ))}
                 </optgroup>
               </select>
-              {saved && (
-                <small>Сохраним условия сегмента. Гостей и их подписки проверим перед отправкой.</small>
-              )}
             </label>
             {audience === 'personal' && (
               <label>
                 Телефон
-                <input type="tel" name="phone" required disabled={busy} />
+                <input
+                  type="tel"
+                  name="phone"
+                  placeholder="+7"
+                  maxLength={30}
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
               </label>
             )}
+            {custom && (
+              <label>
+                Название для истории
+                <input
+                  value={name}
+                  placeholder="По условиям"
+                  maxLength={80}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </label>
+            )}
+            {custom && (
+              <label>
+                Гость соответствует
+                <select name="match" value={match} onChange={(e) => setMatch(e.target.value)}>
+                  <option value="all">Всем условиям</option>
+                  <option value="any">Любому условию</option>
+                </select>
+              </label>
+            )}
+          </div>
+          <div className="push-shortcuts">
+            {presets.map(([title, rule]) => (
+              <button
+                type="button"
+                className="btn"
+                key={title}
+                onClick={() => selectGroup('custom', { match: 'all', rules: [rule] }, title)}
+              >
+                {title}
+              </button>
+            ))}
+          </div>
+          {custom && (
+            <div onChange={() => changed((n) => n + 1)}>
+              {rules.map(({ key, rule }) => (
+                <RuleEditor
+                  key={key}
+                  rule={rule}
+                  overview={overview}
+                  remove={() => setRules((items) => items.filter((x) => x.key !== key))}
+                />
+              ))}
+              <button
+                type="button"
+                className="btn"
+                disabled={rules.length >= 20}
+                onClick={() => setRules([...rules, { key: counter.current++, rule: initialRule }])}
+              >
+                + Условие
+              </button>
+            </div>
+          )}
+          {saved && (
+            <div className="push-conditions">
+              <div>
+                <b>{saved.definition.match === 'all' ? 'Все условия' : 'Любое условие'}</b>
+                {saved.definition.rules.map((r, i) => (
+                  <div key={i}>{describe(r, overview)}</div>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => selectGroup('custom', saved.definition, saved.name + ' (копия)')}
+              >
+                Изменить для рассылки
+              </button>
+            </div>
+          )}
+          <div className="push-conditions">
+            <div role="status" className="push-reach">
+              {counts ? (
+                <>
+                  {counts.matched != null && (
+                    <span>
+                      В сегменте <b>{counts.matched}</b>
+                    </span>
+                  )}
+                  <span>
+                    Гостей с подпиской <b>{counts.guests}</b>
+                  </span>
+                  <span>
+                    Устройств <b>{counts.devices}</b>
+                  </span>
+                  {!counts.devices && (
+                    <small>Нет доступных получателей. Измените условия или выберите другой сегмент.</small>
+                  )}
+                </>
+              ) : (
+                error ||
+                (!audience
+                  ? 'Выберите группу или задайте условия рассылки.'
+                  : !target
+                    ? audience === 'personal'
+                      ? 'Введите номер телефона.'
+                      : 'Заполните условия сегмента.'
+                    : 'Считаем получателей…')
+              )}
+            </div>
+            {target && (
+              <button
+                className="btn"
+                type="button"
+                aria-label="Пересчитать получателей"
+                title="Пересчитать получателей"
+                onClick={() => changed((n) => n + 1)}
+              >
+                <RefreshCw size={17} />
+              </button>
+            )}
+          </div>
+          <small>
+            Учитываем только действующие подписки на акции. Перед отправкой заново проверим состав аудитории.
+          </small>
+        </fieldset>
+      </Panel>
+      <div className="split-view">
+        <Panel title="Новая рассылка">
+          <form id="pushForm" onSubmit={submit}>
             <label>
               Заголовок
               <input
@@ -298,7 +480,11 @@ export function Push({
               <input name="due" type="datetime-local" readOnly={busy} />
               <small>Оставьте пустым для отправки сразу. Время местное.</small>
             </label>
-            <button type="submit" className="btn primary" disabled={!data.enabled || busy}>
+            <button
+              type="submit"
+              className="btn primary"
+              disabled={!data.enabled || busy || !counts?.devices}
+            >
               <Send size={17} /> Проверить рассылку
             </button>
           </form>

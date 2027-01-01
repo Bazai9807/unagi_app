@@ -12,12 +12,12 @@ import {
   Pill,
   failureText,
 } from '../ui';
-type Rule = { field: string; op?: string; value: boolean | number | string };
-interface Definition {
+export type Rule = { field: string; op?: string; value: boolean | number | string };
+export interface Definition {
   match: string;
   rules: Rule[];
 }
-interface Segment {
+export interface Segment {
   id: string;
   name: string;
   revision: number;
@@ -65,7 +65,7 @@ interface GuestProps extends Context {
   open: (g: Guest) => Promise<void>;
   importCsv: () => void;
 }
-const metrics = [
+export const metrics = [
   ['registered', 'Регистрация в приложении'],
   ['iiko', 'Есть в iiko'],
   ['orders', 'Завершённых заказов'],
@@ -116,7 +116,7 @@ function Select({
     </label>
   );
 }
-function RuleEditor({
+export function RuleEditor({
   rule,
   overview,
   remove,
@@ -199,7 +199,7 @@ function RuleEditor({
     </div>
   );
 }
-function definition(form: HTMLFormElement): Definition | undefined {
+export function definition(form: HTMLElement): Definition | undefined {
   const rules = Array.from(form.querySelectorAll('.guest-rule'), (row) => {
     const field = row.querySelector('select')!.value;
     const input = row.querySelector<HTMLInputElement>('[name=value]')!;
