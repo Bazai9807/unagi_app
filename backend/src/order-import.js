@@ -7,6 +7,13 @@ import {fulfillmentTime,changed} from './tracking.js';
 
 const day=ms=>new Date(ms+10800000).toISOString().slice(0,10);
 const minor=value=>Number.isFinite(value)&&value>=0?Math.round(value*100):null;
+export function cancelledItems(order){
+  if(order.status!=='Cancelled'||order.sum!==0||!order.items?.length)return {};
+  const amounts=order.items.map(i=>minor(i.resultSum??i.cost));
+  const sum=amounts.reduce((a,b)=>a+b,0);
+  return !amounts.includes(null)&&sum>0?{originalTotalMinor:sum,originalTotalSource:'items'}:{};
+}
+
 export function importedOrder(info,branch,brand,key,start){
   const o=info.order,created=fulfillmentTime(o?.whenCreated),promisedAt=fulfillmentTime(o?.completeBefore);
   if(info.creationStatus!=='Success'||!o||!created||(created<start&&(!promisedAt||promisedAt<start))||!states[o.status]||o.terminalGroupId!==branch.data.terminalGroupId||info.organizationId!==branch.data.organizationId)return null;
@@ -17,7 +24,7 @@ export function importedOrder(info,branch,brand,key,start){
   const methods=[...new Set((o.payments||[]).map(p=>p.paymentType?.name).filter(Boolean))];
   return {id:info.id,created:new Date(created).toISOString(),status:kitchenStatus(o,mode),total,
     paymentStatus:minor(o.processedPaymentsSum)>=total&&total>0?'paid':'unpaid',
-    data:{source:'iiko-import',phoneHash,organizationId:info.organizationId,terminalGroupId:o.terminalGroupId,
+    data:{source:'iiko-import',...cancelledItems(o),phoneHash,organizationId:info.organizationId,terminalGroupId:o.terminalGroupId,
       courierContact:courierContact(o,mode,key),
       cancellationReason:o.status==='Cancelled'?(o.cancelInfo?.cause?.name||null):null,
       brandName:brand.data.name,branchName:branch.data.name,number:o.number,fulfillment:mode,methodName:methods.join(', ')||'Не указан',
@@ -57,7 +64,13 @@ async function saveImport(db,tenant,brandId,branch,order,key){
   const customer=order.data.phoneHash?await one(db,'SELECT id FROM customers WHERE tenant_id=$1 AND phone_hash=$2',[tenant,order.data.phoneHash]):null;
   const saved=await one(db,`INSERT INTO orders(id,tenant_id,brand_id,branch_id,customer_id,idempotency_key,request_hash,status,payment_status,mode,data,total,created_at)
     VALUES($1,$2,$3,$4,$5,$6,$6,$7,$8,'live',$9::jsonb,$10,$11)
-    ON CONFLICT(id) DO UPDATE SET branch_id=EXCLUDED.branch_id,customer_id=EXCLUDED.customer_id,status=EXCLUDED.status,payment_status=EXCLUDED.payment_status,data=EXCLUDED.data,total=EXCLUDED.total,revision=orders.revision+1,updated_at=now()
+    ON CONFLICT(id) DO UPDATE SET branch_id=EXCLUDED.branch_id,customer_id=EXCLUDED.customer_id,status=EXCLUDED.status,payment_status=EXCLUDED.payment_status,data=EXCLUDED.data ||
+      CASE WHEN EXCLUDED.status='cancelled' AND EXCLUDED.total=0 THEN
+        CASE WHEN orders.total>0 THEN jsonb_build_object('originalTotalMinor',orders.total,'originalTotalSource','snapshot')
+             WHEN orders.data->>'originalTotalMinor' IS NOT NULL THEN jsonb_build_object(
+               'originalTotalMinor',orders.data->'originalTotalMinor','originalTotalSource',orders.data->'originalTotalSource')
+             ELSE '{}'::jsonb END
+      ELSE '{}'::jsonb END,total=EXCLUDED.total,revision=orders.revision+1,updated_at=now()
     WHERE orders.tenant_id=EXCLUDED.tenant_id AND orders.brand_id=EXCLUDED.brand_id AND orders.data->>'source'='iiko-import'
       AND (orders.data->>'importHash' IS DISTINCT FROM EXCLUDED.data->>'importHash'
         OR orders.customer_id IS DISTINCT FROM EXCLUDED.customer_id OR orders.status<>EXCLUDED.status

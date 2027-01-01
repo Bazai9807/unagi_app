@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {database,insert,rows} from '../src/db.js';
 import {seal,keyedHash,id,unseal} from '../src/security.js';
-import {syncIikoOrders,importedOrder,registerOrderImport} from '../src/order-import.js';
+import {cancelledItems,syncIikoOrders,importedOrder,registerOrderImport} from '../src/order-import.js';
 
 test('iiko imports are scoped, idempotent and linked only to verified customers; later login attaches history',async t=>{
  const db=await database({dataDir:'memory://'});t.after(()=>db.close());const key='aa'.repeat(32);
@@ -19,8 +19,25 @@ test('iiko imports are scoped, idempotent and linked only to verified customers;
  await db.query("INSERT INTO customers(id,tenant_id,phone_hash,phone_encrypted) VALUES('c','unagi',$1,$2)",[keyedHash(number,key),seal(number,key)]);
  await syncIikoOrders(db,{key},read);result=await rows(db,'select * from orders');assert.equal(result[0].customer_id,'c');
  info.order.phone='';await syncIikoOrders(db,{key},read);result=await rows(db,'select * from orders');assert.equal(result[0].customer_id,null);
+ info.order.status='Cancelled';info.order.sum=0;info.order.processedPaymentsSum=0;
+ info.order.items=[];
+ await syncIikoOrders(db,{key},read);
+ info.order.number=42;
+ await syncIikoOrders(db,{key},read);
+ const [cancelled]=await rows(db,'select * from orders');
+ assert.equal(cancelled.total,0);
+ assert.equal(cancelled.payment_status,'unpaid');
+ assert.equal(cancelled.data.originalTotalMinor,2500);
+ assert.equal(cancelled.data.originalTotalSource,'snapshot');
 });
 
+test('cancelled items only provide a labelled fallback when all amounts are known',()=>{
+ const o={status:'Cancelled',sum:0,items:[{deleted:true,resultSum:12.34},{cost:10}]};
+ assert.deepEqual(cancelledItems(o),{originalTotalMinor:2234,originalTotalSource:'items'});
+ assert.deepEqual(cancelledItems({...o,items:[...o.items,{}]}),{});
+ assert.deepEqual(cancelledItems({...o,status:'Closed'}),{});
+ assert.deepEqual(cancelledItems({...o,sum:20}),{});
+});
 
 test('iiko status is authoritative: deleted closed orders are not cancelled',()=>{
  const key='aa'.repeat(32),branch={data:{terminalGroupId:'t',organizationId:'o',name:'Point'}},brand={data:{name:'Brand'}};
@@ -29,6 +46,7 @@ test('iiko status is authoritative: deleted closed orders are not cancelled',()=
   assert.equal(result.status,expected);
  }
 });
+
 
 test('daily import recovers preorders, continues after failure and clears the alert only on success',async t=>{
   const db=await database({dataDir:'memory://'});t.after(()=>db.close());
