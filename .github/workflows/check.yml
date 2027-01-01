@@ -1,0 +1,69 @@
+name: UNAGI checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: unagi-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          channel: stable
+          flutter-version: '3.50.4'
+      - run: flutter pub get
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: unagi_check_ci
+          POSTGRES_PASSWORD: local_ci_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d unagi_check_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+      - run: npm ci --prefix backend --no-fund --no-audit
+      - run: npm test
+      - run: bash -n scripts/deploy-server.sh && node --check scripts/publish-server.mjs
+      - run: node --check backend/public/app.js && node --check shared/www/app.js
+      - run: npm test --prefix backend
+      - run: npm run test:postgres --prefix backend
+        env:
+          PGDATABASE: unagi_check_ci
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local_ci_only
+      - run: node scripts/package-server.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: server-${{ github.sha }}
+          path: artifacts/server/
+          if-no-files-found: error
+          retention-days: 7
