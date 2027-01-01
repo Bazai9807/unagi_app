@@ -1,4 +1,4 @@
-import {kitchenStatus} from '../src/cash-pilot.js';
+import {kitchenStatus} from '../src/order-status.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {database,insert,one} from '../src/db.js';
@@ -6,7 +6,9 @@ import {seal,id} from '../src/security.js';
 import {normalizeMenu} from '../src/menu-publication.js';
 import {paymentMappingId} from '../src/payment-mappings.js';
 import {checkStopList} from '../src/checkout-check.js';
-import {liftService,liftPriceMinor,appPayments,place,prepare,openNow,schedule} from '../src/cash-pilot.js';
+import {liftService,liftPriceMinor,appPayments,openNow,schedule} from '../src/checkout-rules.js';
+import {place} from '../src/checkout.js';
+import {prepare} from '../src/checkout-quote.js';
 
 test('lift is one receipt item and one matching iiko product only for delivery',()=>{
   assert.equal(liftService('delivery',undefined,[]),null);
@@ -114,7 +116,7 @@ test('cash pickup: validate before send, no duplicate after concurrent submit, t
   await assert.rejects(submit({...x,key:id()}),/Предыдущий/);
   await assert.rejects(submit({...x,cutlery:3}),/изменён/);
   // A new server instance can reconcile the stored order without repeating create.
-  const {place:afterRestart}=await import('../src/cash-pilot.js?restart');
+  const {place:afterRestart}=await import('../src/checkout.js?restart');
   confirmed=true;
   assert.equal((await afterRestart(db,config,'test','site',x)).status,'unconfirmed');
   assert.equal((await submit()).status,'unconfirmed');
@@ -232,7 +234,7 @@ test('cash pickup: validate before send, no duplicate after concurrent submit, t
   await pollBank(db,config,reject);
   assert.equal((await checkBank(db,config,'unused',reject)).status,'cancelled');
 
-  const {resolveMissing}=await import('../src/cash-pilot.js');
+  const {resolveMissing}=await import('../src/checkout.js');
   const lost=id();
   assert.equal(await resolveMissing(db,'test',lost),null);
   await db.query("UPDATE missing_checkout SET first_seen=now()-interval '3 minutes' WHERE idem=$1",['pilot:test:'+lost]);

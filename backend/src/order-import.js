@@ -1,7 +1,7 @@
 import {rows,one,record} from './db.js';
 import {phone,keyedHash,unseal,seal} from './security.js';
 import {iikoOrderReader} from './providers.js';
-import {states,kitchenStatus} from './cash-pilot.js';
+import {states,kitchenStatus} from './order-status.js';
 import {destination,courierContact} from './order-details.js';
 import {fulfillmentTime,changed} from './tracking.js';
 

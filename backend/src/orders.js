@@ -1,7 +1,8 @@
 import {bankModes} from './bank-checkout.js';
 import {adminOrders,adminOrderView,businessStatus} from './admin-orders.js';
 import {registerHistory} from './order-history.js';
-import {appPayments,registerCashPilot,liftPriceMinor} from './cash-pilot.js';
+import {registerCheckout} from './checkout.js';
+import {appPayments,liftPriceMinor} from './checkout-rules.js';
 import { z } from 'zod';
 import { one,rows,list,record } from './db.js';
 import { id,hash,need } from './security.js';
@@ -48,7 +49,7 @@ export function registerOrders(app,db,config){
     return {mode:'sandbox',source:'demo',branchId:b.id,products:(await list(db,req.params.tenant,'product')).filter(p=>p.data.branchId===b.id).map(p=>({id:p.id,...p.data}))};
   });
   app.post('/api/public/:tenant/quote',async req=>{need(!config.production,410,'Используйте расчёт опубликованного меню');const input=orderInput.parse(req.body);return {mode:'sandbox',...await quote(db,req.params.tenant,input),liveOrdersAvailable:false};});
-  registerCashPilot(app,db,config);
+  registerCheckout(app,db,config);
   registerHistory(app,db,config);
   app.get('/api/public/:tenant/orders',{preHandler:app.customer},async req=>rows(db,'SELECT id,status,payment_status,data,total,created_at FROM orders WHERE tenant_id=$1 AND customer_id=$2 AND mode=\'live\' ORDER BY created_at DESC LIMIT 100',[req.params.tenant,req.customer.customer_id]));
   app.get('/api/public/:tenant/loyalty',{preHandler:app.customer},async()=>({source:'iikoCard',available:false,balance:null,message:'Баланс недоступен до подключения iikoCard. Это не нулевой баланс.'}));

@@ -5,7 +5,7 @@ import {one,rows,record} from './db.js';
 import {need,unseal} from './security.js';
 import {event} from './audit.js';
 import {iikoRead,cancellationClient} from './providers.js';
-import {states,kitchenStatus} from './cash-pilot.js';
+import {states,kitchenStatus} from './order-status.js';
 
 const terminal=['closed','cancelled','rejected'];
 const liveOrder=(reply,row)=>reply?.orders?.find(x=>x.id===row.id&&x.organizationId===row.data.organizationId&&x.creationStatus==='Success')?.order;

@@ -101,6 +101,7 @@ done
 cd "$live"
 sha256sum --quiet -c "$stage/files.manifest"
 systemctl restart unagi
+sleep 2
 curl -fsS --retry 8 --retry-all-errors --retry-delay 1 https://newapp.unagirolls.com/health | grep -q '"status":"ok"'
 systemctl is-active --quiet unagi
 curl -fsS https://newapp.unagirolls.com/assets/app.js | cmp - backend/public/app.js

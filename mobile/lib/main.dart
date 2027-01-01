@@ -11,8 +11,7 @@ import 'session.dart';
 import 'dart:ui' show ImageFilter;
 import 'dart:math' as math;
 
-import 'package:cupertino_ui/cupertino_ui.dart'
-    show CupertinoPageRoute, CupertinoDatePicker, CupertinoDatePickerMode;
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageRoute;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
@@ -21,6 +20,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 
 import 'catalog.dart';
+import 'shared/app_style.dart';
+import 'features/checkout/order_time.dart';
+import 'features/checkout/address_suggestions.dart';
+import 'features/checkout/basket_widgets.dart';
+export 'shared/app_style.dart';
+export 'features/checkout/address_suggestions.dart';
 part 'details.dart';
 part 'account.dart';
 part 'orders.dart';
@@ -29,15 +34,6 @@ part 'settings.dart';
 part 'for_you.dart';
 part 'swipe_basket.dart';
 part 'basket_winter.dart';
-
-const appCorner = Radius.circular(22);
-const appCorners = BorderRadius.all(appCorner);
-const appShape = RoundedRectangleBorder(borderRadius: appCorners);
-const orange = Color(0xffc94d00);
-const muted = Color(0xff93959b);
-const white = Colors.white;
-const dark = Color(0xff161920);
-const tile = Color(0xff141517);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

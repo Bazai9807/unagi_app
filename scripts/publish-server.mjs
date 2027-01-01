@@ -17,10 +17,8 @@ const checkRemote=()=>{
   if(git('ls-remote','origin','refs/heads/main').split(/\s/)[0]!==revision)throw Error('Release must match origin/main');
 };
 checkRemote();
-for(const args of [['test'],['test','--prefix','backend']]) {
-  const npm=process.platform==='win32'?'npm.cmd':'npm';
-  execFileSync(npm,args,{stdio:'inherit',shell:process.platform==='win32'});
-}
+for(const [cwd,pattern] of [['.','tests/*.test.cjs'],['backend','test/*.test.js']])
+  execFileSync(process.execPath,['--test','--test-isolation=none',pattern],{stdio:'inherit',cwd});
 await import('./package-server.mjs');
 const folder='artifacts/server/';
 const digest=readFileSync(folder+'server.sha256','utf8').slice(0,64);
