@@ -800,3 +800,5 @@ html:has(.parent-tabs) {overscroll-behavior-x:none}
   }
 }
 @media(max-width:760px),(pointer:coarse){.store-page:has(.parent-tabs.pinned-menu) .menu-cover{visibility:hidden}}
+
+:root:not([data-appearance="dark"]){--paper:#fff!important}

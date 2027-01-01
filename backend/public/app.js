@@ -14,6 +14,39 @@
   let orderFilters={number:'',branch:'',from:'',to:'',fulfillment:'',payment:''},orderStatuses=[],orderPage=1,orderRequest=0,reportDrill=null;
   const moscowToday=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'});
   let filters={from:moscowToday.slice(0,8)+'01',to:moscowToday};
+  let guestViews={};
+  const viewKey=()=> 'unagi.business.v1.'+JSON.stringify([user.id,user.role]);
+  function readViews(){
+    try{return JSON.parse(sessionStorage.getItem(viewKey()))||{};}catch{return {};}
+  }
+  function remember(){
+    if(!user?.id)return;
+    try{
+      const views=readViews();
+      views.last=tenant;
+      views['tenant:'+tenant]={page,mode,orderFilters,orderStatuses,orderPage,reportDrill,filters,selectedBrand,guestViews};
+      sessionStorage.setItem(viewKey(),JSON.stringify(views));
+    }catch{ /* Storage may be disabled in a private tab. */ }
+  }
+  function restore(initial=false){
+    const views=readViews();
+    if(initial&&user.role==='platform'&&tenants.some(t=>t.id===views.last))tenant=views.last;
+    const v=views['tenant:'+tenant]||{};
+    const pages=[...nav.map(n=>n[0]),'segments','guestSync','payments'];
+    page=pages.includes(v.page)&&allowed(v.page)?v.page:'overview';
+    mode=v.mode==='sandbox'?'sandbox':'live';
+    orderFilters=v.orderFilters||{};
+    orderStatuses=Array.isArray(v.orderStatuses)?v.orderStatuses.filter(s=>orderStatusOptions.includes(s)):[];
+    orderPage=Number.isSafeInteger(v.orderPage)&&v.orderPage>0?v.orderPage:1;
+    reportDrill=v.reportDrill||null;
+    const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d);
+    filters=validDate(v.filters?.from)&&validDate(v.filters?.to)?v.filters:{from:moscowToday.slice(0,8)+'01',to:moscowToday};
+    selectedBrand=v.selectedBrand||'';
+    guestViews=v.guestViews||{};
+  }
+  function forgetViews(){
+    try{sessionStorage.removeItem(viewKey());}catch{}
+  }
   const nav=[['overview','📊','Обзор'],['tenants','🏢','Бизнесы'],['invitations','✉️','Приглашения'],['orders','📦','Заказы'],['deletionRequests','🗑','Удаление аккаунтов'],['brands','🍣','Бренды и точки'],['legalEntity','🏢','Продавцы'],['catalog','📖','Меню'],['push','🔔','Уведомления'],['guests','👤','Гости'],['loyalty','🎁','Лояльность'],['appSettings','⚙','Настройки'],['appearance','🎨','Оформление'],['reports','📖','Аналитика'],['team','👥','Сотрудники'],['billing','🧾','Тариф и счета'],['integrations','🔗','Интеграции'],['audit','📋','Журнал действий'],['mail','✉️','Письма'],['security','🔒','Безопасность']];
   function allowed(key){if(['tenants','mail','invitations','guestSync'].includes(key))return user.role==='platform';if(key==='integrations')return ['platform','owner'].includes(user.role);if(['team','billing','guests','segments'].includes(key))return ['platform','owner'].includes(user.role);if(['reports'].includes(key))return ['platform','owner','manager','analyst'].includes(user.role);if(['appSettings','audit','billing','push','loyalty','appearance','payments','brands','legalEntity','deletionRequests'].includes(key))return ['platform','owner','manager'].includes(user.role);return true;}
   function toast(message){$('#toast').textContent=message;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),4000);}
@@ -45,7 +78,7 @@
   function renderSecurity(target){
       target.innerHTML=heading('Безопасность','Защита доступа к кабинету.')+panel('Ваша сессия',`<div class="panel-body"><p>${esc(user.email)} · ${esc(label(user.role))}</p><p class="sub">Сессия действует до 8 часов. Cookie недоступна JavaScript.</p><div class="section-space">${button('Выйти','logout')}</div></div>`);
   }
-  async function loadPage(){if(!allowed(page))page='overview';shell();if(page!=='orders')checkDelays();checkImport();try{const target=$('#content');if(page==='security'){renderSecurity(target);return;}const snapshot=await api(endpoint('overview'));if(!target.isConnected)return;overview=snapshot;
+  async function loadPage(){if(!allowed(page))page='overview';remember();shell();if(page!=='orders')checkDelays();checkImport();try{const target=$('#content');if(page==='security'){renderSecurity(target);return;}const snapshot=await api(endpoint('overview'));if(!target.isConnected)return;overview=snapshot;
     if(page==='overview'){
       const canReport=allowed('reports');const report=canReport?await api(endpoint('reports?'+reportQuery())):null;
       const orders=await api(endpoint('orders?mode='+mode));
@@ -109,7 +142,7 @@
     }else if(page==='loyalty'){
       pageRows=await api(endpoint('promo'));target.innerHTML=heading('Лояльность','Баланс, начисления и списания — в iikoCard.',button('+ Промокод','create','data-kind="promo"',true))+notice('iikoCard пока не подключён','Лимиты сохраняются, но не создают собственный бонусный баланс. Промокод начнёт работать только после подтверждённой интеграции с iikoCard.',true)+panel('Лимиты применения бонусов',table(['Бренд','Лимит на заказ',''],overview.brands.map(b=>[esc(b.data.name),b.data.bonusLimit+(b.data.bonusLimitType==='percent'?' %':' бонусов'),button('Изменить','edit',`data-kind="brand" data-id="${b.id}"`)])))+panel('Промокоды',pageRows.length?table(['Код','Название','Бренд',''],pageRows.map(r=>[esc(r.data.code),esc(r.data.name),esc(brandName(r.data.brandId)),button('Настроить','edit',`data-kind="promo" data-id="${r.id}"`)])):empty('Промокоды ещё не добавлены','Настройте соответствие акции iikoCard'));
     }else if(page==='guests'||page==='segments'){
-      await guestPage(target);
+      await guestPage(target,undefined,guestViews[page]);
     }else if(page==='guestSync'){
       await guestSettings(target);
     }else if(page==='appSettings'){await renderAppIcons({target,path:endpoint('app-icons'),api,heading,panel,toast});}
@@ -136,9 +169,24 @@
   const branchName=id=>overview?.branches.find(b=>b.id===id)?.data.name||id;
   const modeFilter=()=>`<div class="filter-row"><label>Режим<select id="orders-mode"><option value="sandbox" ${mode==='sandbox'?'selected':''}>Тестовые заказы</option><option value="live" ${mode==='live'?'selected':''}>Реальные заказы</option></select></label></div>`;
   const orderStatusOptions=['new','unconfirmed','accepted','preparing','ready','delivering','delivered','closed','completed','preorders','cancelled','transferred','sending','review','rejected'];
+  document.addEventListener('input',e=>{
+    if(!user)return;
+    const form=e.target.form;
+    if(form?.id==='order-filters'){
+      captureOrderFilters();
+      orderPage=1;
+      remember();
+    }else if(form?.id==='filters'&&form.checkValidity()){
+      const {from,to}=formData(form);
+      if(from<=to){filters={from,to};remember();}
+    }else if(form?.id==='guest-search'&&['number','registered','sort'].includes(e.target.name)){
+      guestViews[page]={...guestViews[page],page:1,[e.target.name]:e.target.value};
+      remember();
+    }
+  });
   function captureOrderFilters(){const f=$('#order-filters');if(f)orderFilters={...orderFilters,...formData(f)};}
   async function loadOrderResults(){
-    const request=++orderRequest,target=$('#order-results');if(!target)return;
+    remember();const request=++orderRequest,target=$('#order-results');if(!target)return;
     $('.order-statuses').innerHTML=button(orderFilters.preorders?'В работе':'Все статусы','orders-status',`data-status="" aria-pressed="${!orderStatuses.length}"`)+orderStatusOptions.map(s=>{
       if(s==='preorders')return reportDrill?'':button('Предзаказы','orders-view',`data-view="${orderFilters.preorders?'all':'preorders'}" aria-pressed="${!!orderFilters.preorders}"`,!!orderFilters.preorders);
       return button(label(s),'orders-status',`data-status="${s}" aria-pressed="${orderStatuses.includes(s)}"`);
@@ -148,7 +196,7 @@
     try{const result=params.has('phone')
       ?await api(endpoint('orders/search'),{method:'POST',body:Object.fromEntries(params)})
       :await api(endpoint('orders?'+params));if(request!==orderRequest||!target.isConnected)return;
-      orderPage=result.page;pageRows=result.orders;
+      orderPage=result.page;pageRows=result.orders;remember();
       const start=Math.max(1,Math.min(orderPage-2,result.pages-4));
       const numbers=Array.from({length:Math.min(5,result.pages)},(_,i)=>start+i);
       if(!numbers.includes(result.pages))numbers.push(result.pages);
@@ -386,7 +434,7 @@
   function invitationPage(){
     $('#app').innerHTML=`<main class="login-form"><form id="accept-invitation" class="login-box"><h1>Создать бизнес</h1><p>Регистрация владельца по приглашению. Приём заказов включит оператор после проверки.</p><div class="error hidden"></div>${field('name','Ваше имя','','text','required maxlength="100"')}${field('businessName','Название бизнеса','','text','required maxlength="120"')}${field('password','Пароль — от 14 символов','','password','required minlength="14" maxlength="200" autocomplete="new-password"')}<button type="submit" class="btn primary">Создать кабинет</button></form></main>`;
   }
-  async function initialize(){if(invitationToken){invitationPage();return;}try{user=await api('/auth/me');const expected='/business';if(location.pathname!==expected){location.replace(expected);return;}document.title=portalTitle()+' · UNAGI';if(user.role==='platform'){tenants=await api('/platform/tenants');tenant=tenants[0]?.id||'unagi';}else tenant=user.tenantId;await loadPage();}catch{loginPage();}}
+  async function initialize(){if(invitationToken){invitationPage();return;}try{user=await api('/auth/me');const expected='/business';if(location.pathname!==expected){location.replace(expected);return;}document.title=portalTitle()+' · UNAGI';if(user.role==='platform'){tenants=await api('/platform/tenants');tenant=tenants[0]?.id||'unagi';}else tenant=user.tenantId;restore(true);await loadPage();}catch{loginPage();}}
   document.addEventListener('submit',async e=>{const form=e.target;e.preventDefault();const submit=form.querySelector('button[type=submit]');if(submit?.disabled)return;if(submit)submit.disabled=true;
     try{
       if(form.id==='accept-invitation'){const result=await api('/auth/invitations/accept',{method:'POST',body:{...formData(form),token:invitationToken}});invitationToken=null;user=null;loginPage();$('#login [name=email]').value=result.email;toast('Кабинет создан. Войдите с вашим паролем.');}
@@ -397,7 +445,7 @@
       else if(form.id==='theme-form'){await saveTheme(form);toast('Черновик сохранён');}
     }catch(error){const block=form.querySelector('.error');if(block){block.textContent=error.message;block.classList.remove('hidden');}else toast(error.message);}finally{if(submit?.isConnected)submit.disabled=false;}
   });
-  document.addEventListener('change',async e=>{try{if(e.target.id==='tenant-select'){tenant=e.target.value;selectedBrand='';await loadPage();}if(e.target.id==='orders-mode'){mode=e.target.value;await loadPage();}if(e.target.id==='theme-brand'){selectedBrand=e.target.value;await loadPage();}}catch(error){toast(error.message);}});
+  document.addEventListener('change',async e=>{try{if(e.target.id==='tenant-select'){tenant=e.target.value;restore();await loadPage();}if(e.target.id==='orders-mode'){mode=e.target.value;await loadPage();}if(e.target.id==='theme-brand'){selectedBrand=e.target.value;await loadPage();}}catch(error){toast(error.message);}});
   document.addEventListener('input',e=>{const f=e.target.closest('#theme-form');if(!f)return;
     const input=e.target;
     if(input.dataset.hex&&input.validity.valid)f.elements[input.dataset.hex].value=input.value;
@@ -421,7 +469,7 @@
     }
     else if(a==='refresh')await loadPage();
     else if(a==='close')close();
-    else if(a==='logout'){await api('/auth/logout',{method:'POST'});close();loginPage();}
+    else if(a==='logout'){await api('/auth/logout',{method:'POST'});forgetViews();close();loginPage();}
     else if(a==='create'||a==='edit'){branchFormDraft=null;await recordForm(b.dataset.kind,a==='edit'?b.dataset.id:undefined);}
     else if(a==='orders-page'){orderPage=Number(b.dataset.page);await loadOrderResults();}
     else if(a==='orders-status'){captureOrderFilters();const status=b.dataset.status;orderStatuses=status?(orderStatuses.includes(status)?orderStatuses.filter(s=>s!==status):[...orderStatuses,status]):[];orderPage=1;await loadOrderResults();}
@@ -622,7 +670,8 @@
     });
     return rules.length?{match:form.elements.match.value,rules}:undefined;
   }
-  async function guestPage(target,selected=''){
+  async function guestPage(target,selected='',view){
+    if(view)selected=view.saved||'';
     const path=endpoint('guest-segments'),builder=page==='segments';
     const {segments,sync}=await api(path);
     if(!target.isConnected)return;
@@ -646,6 +695,15 @@
       <button class="btn primary" type="submit">${builder?'Показать гостей':'Найти'}</button>${button('Сбросить','guest-reset')}</div></form>
       <div id="guest-results" aria-live="polite"></div>`;
     const form=$('#guest-search'),results=$('#guest-results'),rules=$('#guest-rules');
+    if(view){
+      for(const field of ['number','sort','registered']){
+        if(form.elements[field]&&typeof view[field]==='string')form.elements[field].value=view[field];
+      }
+      if(builder&&view.definition?.rules){
+        form.elements.match.value=view.definition.match;
+        rules.innerHTML=view.definition.rules.map(guestRule).join('');
+      }
+    }
     let request=0,displayed=[];
     function orderInformation(o){
       const delivery=o.mode==='delivery',pickup=o.mode==='pickup';
@@ -708,6 +766,8 @@
         registered:form.elements.registered?.value,definition:builder?readRules(form):undefined};
       const data=await api(path+'/search',{method:'POST',body});
       if(!results.isConnected||token!==request)return;
+      guestViews[page]={...body,saved:selected};
+      remember();
       displayed=data.guests;
       const list=displayed.map((g,index)=>[`<button class="guest-link" data-action="guest-orders" data-index="${index}"><strong>${esc(g.anonymous?'Служебный номер':g.name||'Имя не указано')} ↗</strong><br>${esc(g.phone||'—')}</button>`,
         pill(g.registered?'Да':'Нет',g.registered?'good':''),g.iiko?(g.registered?'iiko и приложение':'iiko'):'Приложение',
@@ -764,7 +824,7 @@
       });
       if(a==='guest-import')importGuests(path,()=>guestPage(target));
     });
-    await render();
+    await render(view?.page||1);
   }
 
   function parseGuestCsv(text){
