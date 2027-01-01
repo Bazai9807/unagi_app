@@ -75,10 +75,38 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
   });
   await page.goto('https://unagi.test/business');
   await page.locator('#recent-orders tbody tr').waitFor();
+  const switcher=page.locator('#appearance-toggle');
+  const theme=()=>page.locator('html').getAttribute('data-appearance');
+  async function checkToggle(){
+    await page.evaluate(()=>window.scrollTo(0,0));
+    assert.ok(await switcher.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)) && r.top+scrollY<=32 && r.right<=innerWidth && innerWidth-r.right<=56 &&
+        ![...document.querySelectorAll('.side-bottom,.page-head .actions,.order-strip button,.alert-fold summary')].some(other=>{
+          const b=other.getBoundingClientRect();
+          return b.width && b.bottom>r.top && b.right>r.left && b.top<r.bottom && b.left<r.right;
+        });
+    }));
+  }
+  assert.equal(await theme(),'light');
+  await switcher.click();
+  assert.equal(await theme(),'graphite');
+  await shot('graphite-overview');
+  const badge=page.locator('#recent-orders .pill.bad').first();
+  assert.ok(await badge.evaluate(el=>getComputedStyle(el).color!==getComputedStyle(el.closest('tr').querySelector('.pill.warn')).color));
+  await switcher.press('Enter');
+  assert.equal(await theme(),'light');
+  if(role==='platform')await switcher.click();
   await page.locator('.sidebar [data-page="orders"]').click();
   const phone=page.locator('#order-filters [name=search]');
   const row=page.locator('#order-results tbody tr');
   await row.waitFor();
+  await checkToggle();
+  await shot('graphite-orders');
+  for(const width of [761,1024,1218]){
+    await page.setViewportSize({width,height:909});
+    await checkToggle();
+  }
   const review=page.getByRole('region',{name:'Заказы, требующие внимания'}).getByRole('button',{name:/Проверить возврат оплаты/});
   await review.click();
   await page.locator('#modal .dialog').waitFor();
@@ -107,6 +135,7 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
   assert.equal(queries.at(-1).q.search,'0000');
   assert.equal(queries.at(-1).q.statuses,'ready,accepted');
   await page.reload();
+  assert.equal(await theme(),role==='platform'?'graphite':'light');
   await page.locator('[data-page="3"][aria-current="page"]').waitFor();
   assert.equal(await phone.inputValue(),'0000');
   assert.equal(await page.locator('.order-statuses [aria-pressed=true]').count(),2);
@@ -136,6 +165,12 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
   await Promise.all([waitQuery(),page.locator('#order-advanced button[type=submit]').click()]);
   assert.equal(queries.at(-1).q.payment,'paid');
   await page.setViewportSize({width:390,height:844});
+  await checkToggle();
+  await shot('graphite-mobile');
+  await switcher.click();
+  assert.equal(await theme(),role==='platform'?'light':'graphite');
+  await shot('light-mobile');
+  await switcher.click();
   assert.equal(await page.evaluate(()=>document.body.scrollWidth),390);
   await page.setViewportSize({width:1218,height:909});
   await page.locator('#order-advanced select[aria-label="Искать по"]').selectOption('split');
@@ -153,8 +188,9 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     assert.deepEqual(errors,[],key+' '+errors.join(', '));
     const title=await page.locator('#content h1').textContent();
     assert.doesNotMatch(title,/Не удалось/,key);
-    for(const width of [390,1218]){
+    for(const width of [390,800,1218]){
       await page.setViewportSize({width,height:909});
+      await checkToggle();
       assert.equal(await page.evaluate(()=>document.body.scrollWidth),width,key+' at '+width);
     }
     if(process.env.UNAGI_UI_PREVIEWS&&role==='platform')await page.screenshot({path:process.env.UNAGI_UI_PREVIEWS+'/'+key+'.png'});

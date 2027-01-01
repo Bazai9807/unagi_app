@@ -1,0 +1,458 @@
+/* Cabinet preference is independent of the restaurant's published palette. */
+#appearance-toggle {
+  position: absolute;
+  z-index: 11;
+  right: clamp(18px, 2.1vw, 38px);
+  top: 28px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  color: #474b56;
+  background: white;
+  border: 1px solid #d9dde6;
+  border-radius: 11px;
+}
+#appearance-toggle:hover {
+  background: #fff2e8;
+  color: #bc3900;
+  border-color: #ffc69e;
+}
+#appearance-toggle:focus-visible {
+  outline: 2px solid #ed630f;
+  outline-offset: 3px;
+}
+#appearance-toggle .sun,
+[data-appearance='graphite'] #appearance-toggle .moon {
+  display: none;
+}
+[data-appearance='graphite'] #appearance-toggle .sun {
+  display: inline;
+}
+@media (min-width: 761px) {
+  .main:has(#import-warning:empty) .alert-fold:has(summary:not([hidden])) {
+    margin-right: calc(58px + 2.1vw);
+  }
+  #import-warning:not(:empty) {
+    padding-right: calc(58px + 2.1vw);
+  }
+  .main:has(#import-warning:empty):not(:has(.alert-fold summary:not([hidden]))) .studio > .page-head {
+    padding-right: 54px;
+  }
+  body:has(.order-workspace) #appearance-toggle {
+    top: 13px;
+  }
+  body:has(.alert-fold summary:not([hidden])) #appearance-toggle {
+    top: 12px;
+  }
+  .main:has(#import-warning:empty) .order-strip {
+    padding-right: 52px;
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 760px) {
+  #appearance-toggle {
+    top: 8px;
+    right: 10px;
+  }
+  .shell .sidebar .side-bottom {
+    right: 60px;
+  }
+  .shell .sidebar .wordmark {
+    min-height: 40px;
+  }
+  .shell .sidebar .tenant-select {
+    max-width: calc(100vw - 266px);
+  }
+}
+@media (max-width: 360px) {
+  .shell .sidebar .wordmark {
+    max-width: 72px;
+  }
+  .shell .sidebar .side-bottom .tenant-select {
+    max-width: calc(100vw - 232px);
+  }
+}
+@media (max-height: 520px) {
+  .login-form {
+    padding-top: 64px;
+  }
+}
+
+/* Neutral graphite layers, with the same orange navigation and status semantics. */
+:root[data-appearance='graphite'] {
+  color-scheme: dark;
+  --paper: #191a1d;
+  --surface: #222327;
+  --raised: #2b2d32;
+  --input: #1c1d21;
+  --rule: #383a41;
+  --edge: #4a4d55;
+  --text: #f2f3f5;
+  --secondary: #b1b5c0;
+  --hot: #ff914f;
+  --tint: #432e24;
+  --action: #bc4006;
+  --hover: #33353b;
+  --red: #ff958e;
+  --error-bg: #47282c;
+  --ok: #70dcaa;
+  --ok-bg: #1d3931;
+  --amber: #ffc47a;
+  --amber-bg: #413221;
+  --violet: #c3aaff;
+  --violet-bg: #362c4c;
+  --plot-floor: var(--surface);
+  --plot-grid: #41434a;
+  --plot-previous: #636771;
+  --plot-highlight: #ffab65;
+}
+:root[data-appearance='graphite'],
+:root[data-appearance='graphite'] :is(.shell, .studio, dialog.dialog, .order-workspace) {
+  --ink: var(--text);
+  --muted: var(--secondary);
+  --line: var(--rule);
+  --white: var(--surface);
+  --green: var(--hot);
+  --orange: var(--hot);
+  --soft: var(--tint);
+  --accent: var(--hot);
+  --control-border: var(--edge);
+  scrollbar-color: #535660 transparent;
+}
+[data-appearance='graphite'] #appearance-toggle {
+  background: var(--surface);
+  color: var(--hot);
+  border-color: var(--edge);
+}
+[data-appearance='graphite'] #appearance-toggle:hover {
+  background: var(--tint);
+  border-color: var(--hot);
+}
+[data-appearance='graphite'] :focus-visible {
+  outline-color: var(--hot);
+}
+[data-appearance='graphite'] .shell .sidebar {
+  background: #1e1f23;
+  color: var(--text);
+}
+[data-appearance='graphite'] .shell .sidebar nav {
+  scrollbar-color: #535660 transparent;
+}
+[data-appearance='graphite'] .sidebar .wordmark img {
+  filter: invert(1) hue-rotate(180deg);
+}
+[data-appearance='graphite'] .shell .sidebar .nav-link {
+  color: #dcdee5;
+}
+[data-appearance='graphite'] .shell .sidebar .nav-link:is(:hover, .active),
+[data-appearance='graphite']
+  :is(
+    .identity .avatar,
+    .dialog-icon,
+    .initial,
+    .alert-fold summary,
+    .push-reach,
+    .push-sales .sales-link,
+    .report-drill-summary
+  ) {
+  background: var(--tint);
+  color: var(--hot);
+}
+[data-appearance='graphite'] .login-story {
+  background: var(--surface);
+}
+[data-appearance='graphite'] .login-story :is(footer, p),
+[data-appearance='graphite'] .login-badge {
+  color: var(--secondary);
+}
+[data-appearance='graphite'] :is(.login-story, .login-box) .wordmark {
+  background: #fff;
+}
+[data-appearance='graphite']
+  :is(
+    .panel,
+    .stat,
+    .stats,
+    .guest-editor,
+    .brand-card,
+    .record-btn,
+    .register,
+    .order-query,
+    .order-select,
+    .filter-toggle,
+    .reset-link,
+    .order-strip [data-action='refresh']
+  ),
+[data-appearance='graphite'] #order-advanced:not([hidden]) {
+  background: var(--surface);
+}
+[data-appearance='graphite']
+  :is(.shell, .dialog, .login-form)
+  :is(.field, .field.check, .empty strong, .notice strong),
+[data-appearance='graphite'] .dialog .guest-order-block:first-of-type dd:first-of-type {
+  color: var(--text);
+}
+[data-appearance='graphite']
+  :is(.shell, .dialog)
+  :is(
+    .dim,
+    .logout,
+    .stat-foot,
+    .stat-foot small,
+    .push-help,
+    .push-stats small,
+    .icon-settings p,
+    .tabs-lite button,
+    .view-tabs button,
+    .guest-order small,
+    .record-btn svg,
+    .guest-order-block dt,
+    td small
+  ),
+[data-appearance='graphite'] #order-advanced .field {
+  color: var(--secondary);
+}
+[data-appearance='graphite'] .shell :is(td, th, .panel-head, .pair, .record-btn, .integration, .push-empty),
+[data-appearance='graphite'] .dialog :is(.timeline, .guest-order-block dl > div) {
+  border-color: var(--rule);
+}
+[data-appearance='graphite'] :is(.shell, .dialog) th {
+  background: var(--raised);
+  color: #cdd0d9;
+}
+[data-appearance='graphite'] .register tr td {
+  color: var(--text);
+  border-color: var(--rule);
+}
+[data-appearance='graphite'] .register tr th {
+  color: #cdd0d9;
+  border-color: var(--rule);
+}
+[data-appearance='graphite'] .register tr td small {
+  color: var(--secondary);
+}
+[data-appearance='graphite'] .shell :is(.register, .studio, .orders-table) tbody tr:hover,
+[data-appearance='graphite'] .studio .record-btn:hover {
+  background: var(--hover);
+}
+[data-appearance='graphite'] .studio .record-btn[aria-pressed='true'],
+[data-appearance='graphite'] .studio tbody tr:has(.guest-link[aria-pressed='true']),
+[data-appearance='graphite'] .shell .orders-table tbody tr:focus-visible {
+  background: var(--tint);
+}
+[data-appearance='graphite'] .shell :is(.tabs-lite, .view-tabs) button:is(:hover, [aria-pressed='true']),
+[data-appearance='graphite']
+  .studio
+  :is(
+    .guest-link strong,
+    .ranking button:hover,
+    .ring button:hover,
+    .push-reach b,
+    .push-chosen,
+    .push-stats > div:nth-child(3) strong,
+    .push-stats > div:nth-child(4) strong
+  ),
+[data-appearance='graphite'] .studio #attention-count,
+[data-appearance='graphite'] .dialog .guest-order[open] summary {
+  color: var(--hot);
+}
+[data-appearance='graphite']
+  :is(
+    .notice,
+    .guest-rule,
+    .guest-order ul,
+    .dispatch-review section,
+    .dialog-close,
+    .code-box,
+    .integration-logo
+  ),
+[data-appearance='graphite']
+  :is(
+    .guest-order-block:first-of-type dl > div:first-child,
+    .dialog .guest-summary > span,
+    .studio .diff > div
+  ) {
+  background: var(--raised);
+  color: var(--secondary);
+  border-color: var(--rule);
+}
+[data-appearance='graphite']
+  :is(.studio, .dialog, .main)
+  :is(
+    .notice.warning,
+    .comparison,
+    .order-alert,
+    .more-delays,
+    .order-alert b,
+    .order-alert svg,
+    .delay-card,
+    .delay-card b
+  ) {
+  background: var(--amber-bg);
+  color: var(--amber);
+  border-color: transparent;
+}
+[data-appearance='graphite'] .main :is(.order-alert, .more-delays, .delay-card):hover {
+  box-shadow: inset 0 0 0 1px var(--amber);
+}
+[data-appearance='graphite'] .order-state {
+  background: var(--raised);
+  color: #d7dae1;
+}
+[data-appearance='graphite']
+  :is(.dialog, .shell)
+  :is(.pill, .state-ready, .state-delivered, .state-completed),
+[data-appearance='graphite'] .studio :is(.diff > div + div, :is(tr, .record-btn):nth-child(3n) .initial) {
+  color: var(--ok);
+  background: var(--ok-bg);
+  border-color: transparent;
+}
+[data-appearance='graphite']
+  :is(.shell, .dialog)
+  :is(.pill.warn, .state-accepted, .state-sending, .state-preparing) {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+[data-appearance='graphite']
+  :is(.shell, .dialog)
+  :is(.pill.bad, .state-cancelled, .state-rejected, .state-review),
+[data-appearance='graphite'] :is(.error, #dialog-error) {
+  color: var(--red);
+  background: var(--error-bg);
+  border-color: transparent;
+}
+[data-appearance='graphite']
+  :is(.shell, .dialog)
+  :is(.state-new, .state-unconfirmed, :is(tr, .record-btn):nth-child(3n + 1) .initial) {
+  color: var(--violet);
+  background: var(--violet-bg);
+}
+[data-appearance='graphite'] .state-delivering {
+  color: #93c9ff;
+  background: #21374e;
+}
+[data-appearance='graphite'] .order-state:before {
+  background: currentColor;
+}
+[data-appearance='graphite'] .register tr td .pay-paid,
+[data-appearance='graphite'] .studio .dash-main .stat:nth-child(-n + 2) .stat-foot,
+[data-appearance='graphite'] .sales-strip div:nth-child(5) strong {
+  color: var(--ok);
+}
+[data-appearance='graphite'] .register tr td .late-minutes,
+[data-appearance='graphite'] .register tr td:has(.late-minutes:not([hidden])) strong,
+[data-appearance='graphite'] .dialog .btn:is([data-action^='remove-'], [data-move='0']) {
+  color: var(--red);
+}
+
+[data-appearance='graphite'] .studio progress,
+[data-appearance='graphite'] .studio progress::-webkit-progress-bar {
+  background: var(--rule);
+}
+[data-appearance='graphite'] .studio :is(.phone-stage, .theme-layout > div:last-child) {
+  background: radial-gradient(closest-side, var(--raised), var(--paper));
+}
+[data-appearance='graphite'] .studio .notification-phone > div {
+  color: #232229;
+}
+[data-appearance='graphite'] .studio .ring text {
+  fill: var(--text);
+}
+[data-appearance='graphite'] .dialog .notice.warning strong {
+  color: var(--amber);
+}
+[data-appearance='graphite'] .studio .phone {
+  color-scheme: light;
+}
+[data-appearance='graphite']
+  :is(.shell, .login-form, .dialog)
+  :is(input:not([type='checkbox'], [type='radio']), select, textarea, option) {
+  background-color: var(--input);
+  color: var(--text);
+  border-color: var(--edge);
+}
+[data-appearance='graphite'] .shell .order-tools :is(.order-query, .order-select) :is(input, select) {
+  background: transparent;
+}
+[data-appearance='graphite'] :is(input, textarea)::placeholder {
+  color: #999faa;
+}
+[data-appearance='graphite'] :is(.shell, .login-form, .dialog) :is(input, textarea, select):focus {
+  border-color: var(--hot);
+  outline-color: var(--hot);
+}
+[data-appearance='graphite'] :is(.shell, .login-form, .dialog) :is(.btn, .palette-btn) {
+  background: var(--raised);
+  border-color: var(--edge);
+  color: var(--text);
+}
+[data-appearance='graphite']
+  :is(.shell, .login-form, .dialog)
+  :is(.btn.danger, .btn[data-move='0'], .btn[data-action^='remove-']) {
+  color: var(--red);
+}
+[data-appearance='graphite']
+  :is(.studio, .order-workspace, .dialog, .login-form)
+  :is(button.btn, .filter-toggle, .reset-link, .palette-btn, [data-action='refresh']):hover,
+[data-appearance='graphite'] .studio :is(.btn, .palette-btn)[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--hot);
+  border-color: #9c572f;
+  box-shadow: none;
+}
+[data-appearance='graphite']
+  :is(.shell, .login-form, .dialog)
+  :is(
+    .btn.primary,
+    .push-modes .btn[aria-pressed='true'],
+    .order-statuses .btn[aria-pressed='true'],
+    .orders-pagination .btn[aria-current='page']
+  ) {
+  background: var(--action);
+  color: white;
+  border-color: transparent;
+}
+[data-appearance='graphite'] :is(.studio, .login-form, .dialog) button.btn.primary:hover {
+  background: #d54b0a;
+  color: white;
+}
+[data-appearance='graphite'] .dialog .btn.destructive {
+  background: #b33432;
+  color: white;
+  border-color: transparent;
+}
+[data-appearance='graphite'] .dialog .btn.destructive:hover {
+  background: #972723;
+}
+[data-appearance='graphite'] :is(.dialog, .dialog-head, .dialog-footer, .dialog .panel) {
+  background: var(--surface);
+}
+[data-appearance='graphite'] .dialog::backdrop {
+  background: #05060999;
+}
+[data-appearance='graphite'] .dialog .dialog-body {
+  scrollbar-color: #555861 transparent;
+}
+[data-appearance='graphite'] .dialog .dialog-close:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+[data-appearance='graphite'] .dialog input::file-selector-button {
+  background: var(--raised);
+  color: var(--text);
+}
+[data-appearance='graphite'] .dialog .field.check input:not(:checked) {
+  background: #676c75;
+}
+[data-appearance='graphite'] .dialog .field.check input:checked {
+  background: #e95b17;
+}
+[data-appearance='graphite'] .dialog :is(input, select, textarea):user-invalid {
+  border-color: var(--red);
+}
+[data-appearance='graphite'] #toast {
+  background: #34363c;
+  color: var(--text);
+  border: 1px solid var(--edge);
+}

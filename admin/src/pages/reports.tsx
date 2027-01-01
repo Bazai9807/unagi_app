@@ -146,12 +146,12 @@ function Trend({ r, previous, hour, rub }: { r: Report; previous?: Report; hour:
         <defs>
           <linearGradient id="tint" x1="0" x2="0" y1="0" y2="1">
             <stop stopColor="#ff6500" stopOpacity=".25" />
-            <stop offset="1" stopColor="#fff5ed" />
+            <stop offset="1" stopColor="var(--plot-floor, #fff5ed)" />
           </linearGradient>
         </defs>
         {[0, 0.25, 0.5, 0.75, 1].map((t) => (
           <g key={t}>
-            <path stroke="#e4e6ed" strokeDasharray="4 4" d={'M60 ' + y(t * max) + 'H680'} />
+            <path stroke="var(--plot-grid, #e4e6ed)" strokeDasharray="4 4" d={'M60 ' + y(t * max) + 'H680'} />
             <text x="54" textAnchor="end" y={y(t * max) + 4}>
               {((max * t) / 100).toLocaleString('ru', { notation: 'compact', maximumFractionDigits: 1 })}
             </text>
@@ -176,7 +176,7 @@ function Trend({ r, previous, hour, rub }: { r: Report; previous?: Report; hour:
                   width={step * 0.36}
                   height={204 - y(o.prev)}
                   rx="3"
-                  fill="#dee2e9"
+                  fill="var(--plot-previous, #dee2e9)"
                 />
                 <rect
                   x={x(i)}
@@ -184,7 +184,7 @@ function Trend({ r, previous, hour, rub }: { r: Report; previous?: Report; hour:
                   width={step * 0.36}
                   height={204 - y(o.value)}
                   rx="3"
-                  fill={i === focus ? '#ba3900' : '#ff7939'}
+                  fill={i === focus ? 'var(--plot-highlight, #ba3900)' : '#ff7939'}
                 />
               </>
             )}
