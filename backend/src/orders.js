@@ -52,6 +52,10 @@ export function registerOrders(app,db,config){
   registerHistory(app,db,config);
   app.get('/api/public/:tenant/orders',{preHandler:app.customer},async req=>rows(db,'SELECT id,status,payment_status,data,total,created_at FROM orders WHERE tenant_id=$1 AND customer_id=$2 AND mode=\'live\' ORDER BY created_at DESC LIMIT 100',[req.params.tenant,req.customer.customer_id]));
   app.get('/api/public/:tenant/loyalty',{preHandler:app.customer},async()=>({source:'iikoCard',available:false,balance:null,message:'Баланс недоступен до подключения iikoCard. Это не нулевой баланс.'}));
+  app.post('/api/admin/:tenant/orders/search',async req=>{
+    const tenant=await app.scope(req);
+    return adminOrders(db,tenant,req.body,config.key);
+  });
   app.get('/api/admin/:tenant/orders',async req=>{
     const tenant=await app.scope(req);if(req.query.page!==undefined)return adminOrders(db,tenant,req.query,config.key);const mode=z.enum(['sandbox','live']).default('sandbox').parse(req.query.mode);
     const recent=await rows(db,'SELECT * FROM orders WHERE tenant_id=$1 AND mode=$2 ORDER BY created_at DESC,id DESC LIMIT 300',[tenant,mode]);

@@ -10,6 +10,12 @@ test('admin pagination isolates tenants and combines multiple statuses, dates an
  await db.query("INSERT INTO tenants(id,name,email) VALUES('a','A','a@a.a'),('b','B','b@b.b')");
  for(let n=0;n<45;n++){const uuid=id();await db.query(`INSERT INTO orders(id,tenant_id,brand_id,branch_id,idempotency_key,request_hash,status,payment_status,mode,data,total,created_at) VALUES($1,$2,'brand','point',$1,'x',$3,'paid','live',$4,100,'2026-12-23T12:00:00+03:00')`,[uuid,n===44?'b':'a',n%2?'ready':'closed',JSON.stringify({number:n,fulfillment:'delivery',brandName:'Brand',branchName:'Point',methodName:'Cash',refunded:n===3?25:0,lines:[{productId:n===3?'special':'regular',name:'Dish',sum:50,quantity:1}],guestDetails:seal({name:'Guest',phone:'+79990000001',address:'Address'},key)})]);}
  const first=await adminOrders(db,'a',{page:1},key);assert.equal(first.total,44);assert.equal(first.pages,3);assert.equal(first.orders.length,20);assert.equal(first.orders[0].customer.name,'Guest');assert.equal(first.orders[0].customer.phone,'+79990000001');
+ const byPhone=await adminOrders(db,'a',{phone:'8 (999) 000-00-01',page:3},key);
+ assert.equal(byPhone.total,44);assert.equal(byPhone.orders.length,4);assert.equal(byPhone.totalMinor,4400);
+ assert.equal((await adminOrders(db,'a',{phone:'0001',statuses:'ready'},key)).total,22);
+ assert.equal((await adminOrders(db,'a',{phone:'+79990000001',number:'3'},key)).total,1);
+ assert.equal((await adminOrders(db,'a',{phone:'4567'},key)).total,0);
+ await assert.rejects(adminOrders(db,'a',{phone:'abc'},key),/цифр/);
  const second=await adminOrders(db,'a',{page:2},key);assert(!second.orders.some(x=>first.orders.some(y=>x.id===y.id)));
  const last=await adminOrders(db,'a',{page:99},key);assert.equal(last.page,3);assert.equal(last.orders.length,4);
  const filtered=await adminOrders(db,'a',{page:1,statuses:'ready,closed',number:'3',from:'2026-12-23',to:'2026-12-23',payment:'paid',branch:'point',fulfillment:'delivery'},key);assert.equal(filtered.total,1);assert.equal(filtered.orders[0].data.number,3);

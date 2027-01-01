@@ -61,6 +61,7 @@
     }else if(page==='orders'){
       target.innerHTML=`${reportDrill?`<div class="report-drill-head">${button("← К аналитике","report-back")}<strong>${esc(reportDrill.title)}</strong><span class="dim">${esc(filters.from)} — ${esc(filters.to)} · Москва</span></div>`:""}${orderFilters.preorders&&!reportDrill?'<div class="orders-views dim">К назначенному времени · время московское</div>':''}<form id="order-filters" class="filter-row order-filters">
         ${field('number','Номер заказа',orderFilters.number,'search','placeholder="Номер iiko" maxlength="30"')}
+        ${field('phone','Телефон',orderFilters.phone,'tel','placeholder="Номер или часть" maxlength="40" autocomplete="off"')}
         ${select('branch','Точка',orderFilters.branch,[['','Все точки'],...overview.branches.map(b=>[b.id,b.data.name])])}
         ${reportDrill?'':select('dateBy','Фильтр по дате',orderFilters.dateBy||'created',[['created','Создания'],['delivery','Получения']])}
         ${field('from','С даты',orderFilters.from,'date')}${field('to','По дату',orderFilters.to,'date')}
@@ -144,7 +145,9 @@
     }).join('');
     const params=new URLSearchParams({mode,page:orderPage,...Object.fromEntries(Object.entries(orderFilters).filter(([,v])=>v)),statuses:orderStatuses.join(',')});
     target.setAttribute('aria-busy','true');
-    try{const result=await api(endpoint('orders?'+params));if(request!==orderRequest||!target.isConnected)return;
+    try{const result=params.has('phone')
+      ?await api(endpoint('orders/search'),{method:'POST',body:Object.fromEntries(params)})
+      :await api(endpoint('orders?'+params));if(request!==orderRequest||!target.isConnected)return;
       orderPage=result.page;pageRows=result.orders;
       const start=Math.max(1,Math.min(orderPage-2,result.pages-4));
       const numbers=Array.from({length:Math.min(5,result.pages)},(_,i)=>start+i);
