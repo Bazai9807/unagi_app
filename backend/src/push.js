@@ -1,3 +1,4 @@
+import { attributionHours, orderStats, campaignOrders } from './push-orders.js';
 import sharp from 'sharp';
 import { segmentAudience, definition as segmentDefinition } from './guest-segments.js';
 import { GoogleAuth } from 'google-auth-library';
@@ -129,8 +130,9 @@ const measures = `count(d.device)::int AS total,
  count(distinct d.recipient) filter(where d.received_at is not null)::int AS reached,
  count(distinct d.recipient) filter(where d.opened_at is not null)::int AS clicked`;
 async function history(db, t, q) {
-  const { kind, page } = z
+  const { kind, page, hours } = z
     .object({
+      hours: attributionHours,
       kind: z.enum(['all', 'marketing', 'orders', 'loyalty']).default('marketing'),
       page: z.coerce.number().int().min(1).max(1000000).default(1),
     })
@@ -156,7 +158,8 @@ async function history(db, t, q) {
     rows(db, 'SELECT id,name,revision,definition FROM guest_segments WHERE tenant_id=$1 ORDER BY name', [t]),
   ]);
   for (const job of jobs) if (job.kind === 'orders') job.title = labels[job.order_status] || job.title;
-  return { enabled: !!project, jobs, summary, segments, page, kind };
+  if (kind === 'marketing' || kind === 'all') await orderStats(db, t, hours, jobs, summary);
+  return { enabled: !!project, jobs, summary, segments, page, kind, hours };
 }
 export function registerPush(app, db, config) {
   const path = '/api/admin/:tenant/push';
@@ -172,6 +175,9 @@ export function registerPush(app, db, config) {
     return { enabled: !!project, session: req.guestHash };
   });
   app.get(path, async (req) => history(db, await scope(req), req.query));
+  app.get(path + '/:id/orders', async (req) =>
+    campaignOrders(db, await scope(req), req.params.id, req.query, config.key)
+  );
   app.post(path + '/preview', async (req) => {
     const j = await resolveCampaign(db, req, await scope(req), config, preview);
     const { sql, query, args } = recipients(j, config.key);

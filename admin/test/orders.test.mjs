@@ -42,13 +42,15 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     if(path.endsWith('/themes/brand'))json={data:{draft:{secondary:'#ffffff'},history:[]}};
     if(path.endsWith('/app-icons'))json={revision:2,rules:[],manual:[]};
     if(path.endsWith('/customer-auth'))json={telegramDirect:{},telegram:{},whatsapp:{}};
-    if(path.endsWith('/push'))json={jobs:[{kind:'marketing',title:'Тестовая рассылка',segment:'VIP',guests:2,total:3,received:2,reached:1,sent:3,clicked:1,opened:1,failed:0,skipped:0,expanded:true,due:'2027-01-01T10:00:00Z'}],enabled:true,segments,kind:url.searchParams.get('kind')||'marketing',summary:{jobs:1,opened:1,received:2,sent:3,failed:0}};
+    const purchases={created:2,completed:1,cancelled:1,buyers:1,revenue:12345,average:12345},indirect={...purchases,created:1};
+    if(path.endsWith('/push'))json={hours:Number(url.searchParams.get('hours')||24),jobs:[{kind:'marketing',id:'promo',purchases,indirect,title:'Тестовая рассылка',segment:'VIP',guests:2,total:3,received:2,reached:1,sent:3,clicked:1,opened:1,failed:0,skipped:0,expanded:true,due:'2027-01-01T10:00:00Z'}],enabled:true,segments,kind:url.searchParams.get('kind')||'marketing',summary:{purchases,indirect,jobs:1,opened:1,received:2,sent:3,failed:0}};
     if(path.endsWith('/push/preview'))json=request.postDataJSON().definition?.rules[0]?.value===500?{matched:4,guests:0,devices:0}:{matched:8,guests:1,devices:2};
     if(path.endsWith('/order-import-status'))json=[{synced:'2027-01-01T10:00:00Z',warning:false}];
     if(path.endsWith('/delays'))json=[{id:order.id,number:14,branch:'Точка',attention:'Проверить возврат оплаты'}];
     if(path.endsWith('/orders/sample'))json={...order,payment_status:'paid',total:12345,
       paymentReview:{kind:'manual',title:'Проверить возврат оплаты'},data:{...order.data,cancellationReason:'По просьбе клиента'}};
-    if(path.endsWith('/orders')||path.endsWith('/orders/search')){
+    if(path.endsWith('/push/promo/orders'))json={...purchases,orders:[{id:'sample',number:14,name:'Анна',phone:'+70000000000',branch:'Центр',status:'closed',items:[{name:'Ролл',quantity:2}],total:12345,net:12345,at:'2027-01-01T10:00:00Z',created:'2027-01-01T10:17:00Z'}]};
+    else if(path.endsWith('/orders')||path.endsWith('/orders/search')){
       const q=request.method()==='POST'?request.postDataJSON():Object.fromEntries(url.searchParams);
       queries.push({q,path});
       json=q.page?{orders:[order],counts:{all:166,active:18,preorders:8,byStatus:{ready:4,preparing:8}},page:Number(q.page),total:166,pages:9}:[order];
@@ -196,6 +198,23 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
       assert.equal(message.segmentId,'seg-2');assert.equal(message.audience,'segment');
       assert.match(message.image,/^data:image\/jpeg/);
       assert.match(await page.locator('.push-stats').innerText(),/50/);
+      const sales=page.locator('.push-sales');
+      await page.getByLabel('Период после уведомления').selectOption('48');
+      await page.waitForFunction(()=>document.querySelector('.sales-window select')?.value==='48');
+      await sales.scrollIntoViewIfNeeded();
+      if(process.env.UNAGI_UI_PREVIEWS&&role==='platform')await page.screenshot({path:process.env.UNAGI_UI_PREVIEWS+'/sales.png'});
+      const opened=page.waitForRequest(r=>r.url().includes('/push/promo/orders?hours=48&via=tap'));
+      await sales.getByRole('button',{name:/После нажатия/}).click();
+      await opened;
+      await sales.getByText('Через 17 мин').waitFor();
+      assert.match(await sales.innerText(),/Ролл × 2/);
+      await sales.locator('[data-action=order]').click();
+      await page.locator('#order-details').waitFor();
+      await page.keyboard.press('Escape');
+      await sales.getByText('К рассылкам').click();
+      await sales.getByRole('button',{name:/Без нажатия/}).click();
+      await sales.getByText(/Возможное влияние/).waitFor();
+      await sales.getByText('Анна').waitFor();
     }
     if(key==='segments'){
       await page.getByRole('button',{name:'Постоянные',exact:true}).click();

@@ -1,3 +1,4 @@
+import { PushOrders, type Sales } from './push-orders';
 import {
   fingerprint,
   RuleEditor,
@@ -35,21 +36,23 @@ type Counts = {
   reached: number;
   clicked: number;
 };
-type Job = Counts & {
-  id: string;
-  title: string;
-  kind: string;
-  audience: string;
-  segment?: string;
-  illustrated: boolean;
-  due: string;
-  cancelled: boolean;
-  expanded: boolean;
-};
+type Job = Counts &
+  Sales & {
+    id: string;
+    title: string;
+    kind: string;
+    audience: string;
+    segment?: string;
+    illustrated: boolean;
+    due: string;
+    cancelled: boolean;
+    expanded: boolean;
+  };
 type Data = {
   enabled: boolean;
   jobs: Job[];
-  summary: Counts & { jobs: number };
+  summary: Counts & Sales & { jobs: number };
+  hours: number;
   kind: string;
   page: number;
   segments: Segment[];
@@ -102,6 +105,9 @@ async function encode(file: File) {
 }
 export function Push({
   user,
+  rub,
+  label,
+  orderDate,
   overview,
   api,
   path,
@@ -195,10 +201,10 @@ export function Push({
       clearTimeout(timer);
     };
   }, [audience, phone, match, rules, saved, revision]);
-  async function refresh(next = kind, n = page) {
+  async function refresh(next = kind, n = page, hours = report.hours || 24) {
     load(true);
     try {
-      setReport(await api<Data>(path + '?kind=' + next + '&page=' + n));
+      setReport(await api<Data>(path + '?kind=' + next + '&page=' + n + '&hours=' + hours));
     } catch (e) {
       toast(failureText(e));
     } finally {
@@ -650,6 +656,23 @@ export function Push({
             </button>
           ))}
         </div>
+        {(kind === 'marketing' || kind === 'all') && (
+          <label className="sales-window">
+            Учитывать заказы за
+            <select
+              aria-label="Период после уведомления"
+              disabled={loading}
+              value={report.hours || 24}
+              onChange={(e) => refresh(kind, page, Number(e.target.value))}
+            >
+              {[1, 3, 6, 12, 24, 48, 72].map((h) => (
+                <option key={h} value={h}>
+                  {h} ч
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button className="btn" disabled={loading} onClick={() => refresh()}>
           <RefreshCw size={17} />
           Обновить
@@ -670,6 +693,23 @@ export function Push({
               <strong>{n}</strong>
             </div>
           ))}
+        </div>
+      )}
+      {c && (kind === 'marketing' || kind === 'all') && (
+        <div className="push-sales">
+          {!loading && (
+            <PushOrders
+              rub={rub}
+              label={label}
+              orderDate={orderDate}
+              api={api}
+              path={path}
+              hours={report.hours || 24}
+              jobs={jobs.filter((j) => j.kind === 'marketing')}
+              summary={c}
+              audience={(j) => j.segment || audiences[j.audience]}
+            />
+          )}
         </div>
       )}
       <Panel title="История и статистика">
