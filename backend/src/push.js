@@ -29,6 +29,14 @@ export function registerPush(app,db,config){
  count(d.device) AS total,count(*) FILTER(WHERE d.state='sent') AS sent,count(*) FILTER(WHERE d.state='failed') AS failed
  FROM push_jobs j LEFT JOIN push_delivery d ON d.job=j.id WHERE j.tenant_id=$1 AND j.kind='marketing'
  GROUP BY j.id ORDER BY j.created_at DESC LIMIT 100`,[await scope(req)])}));
+ app.post(path+'/preview',async req=>{
+  const t=await scope(req),p=campaign.parse(req.body);
+  const target=p.audience==='personal'?await customer(db,t,p.phone,config.key):null;
+  return one(db,`SELECT count(*)::int AS devices,count(DISTINCT s.customer_id)::int AS guests
+   FROM (SELECT $1::text AS tenant_id,$2::text AS audience,$3::text AS target,'marketing' AS kind) j
+   CROSS JOIN push_devices v JOIN customer_sessions s ON s.token_hash=v.session_id
+   WHERE ${allowed} AND ${audienceFilter}`,[t,p.audience,target]);
+ });
  app.post(path,async req=>{
   const t=await scope(req),p=campaign.parse(req.body);
   const target=p.audience==='personal'?await customer(db,t,p.phone,config.key):null;
@@ -53,6 +61,10 @@ export function registerPush(app,db,config){
   return {ok:true};
  });
 }
+const audienceFilter=`(j.audience IN ('personal','all') OR
+    (SELECT CASE j.audience WHEN 'new' THEN count(*)=0 WHEN 'regular' THEN count(*)>=3
+     WHEN 'inactive' THEN max(created_at)<now()-interval '30 days' END FROM orders
+     WHERE tenant_id=j.tenant_id AND customer_id=s.customer_id AND mode='live' AND status IN ('closed','delivered')))`;
 const allowed=`s.expires_at>now() AND s.tenant_id=j.tenant_id AND (j.target IS NULL OR j.target=s.customer_id)
  AND CASE j.kind WHEN 'orders' THEN v.orders WHEN 'marketing' THEN v.marketing WHEN 'loyalty' THEN v.loyalty ELSE false END`;
 async function fcm(token,data){
@@ -70,10 +82,7 @@ export async function dispatch(db,config,send=fcm){
   if(!j)return;
   await tx.query(`INSERT INTO push_delivery(job,device,session_id)
    SELECT j.id,v.token_id,v.session_id FROM push_jobs j CROSS JOIN push_devices v JOIN customer_sessions s ON s.token_hash=v.session_id
-   WHERE j.id=$1 AND ${allowed} AND (j.audience IN ('personal','all') OR
-    (SELECT CASE j.audience WHEN 'new' THEN count(*)=0 WHEN 'regular' THEN count(*)>=3
-     WHEN 'inactive' THEN max(created_at)<now()-interval '30 days' END FROM orders
-     WHERE tenant_id=j.tenant_id AND customer_id=s.customer_id AND mode='live' AND status IN ('closed','delivered')))`,[j.id]);
+   WHERE j.id=$1 AND ${allowed} AND ${audienceFilter}`,[j.id]);
   await tx.query('UPDATE push_jobs SET expanded=true WHERE id=$1',[j.id]);
  });
  const batch=await rows(db,`WITH picked AS (SELECT job,device FROM push_delivery WHERE state='pending' AND retry<=now()

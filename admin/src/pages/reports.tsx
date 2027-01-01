@@ -1,7 +1,10 @@
-import { type Context, Header, Panel, Empty, Action, Notice, Pill } from '../ui';
+import { useControl, type Context, Header, Panel, Empty, Action, Notice, Pill } from '../ui';
 import { List, type Order } from './orders';
 type Row = { value: number; label: string; productId?: string };
 type Report = {
+  from?: string;
+  to?: string;
+  hourlyValue?: Row[];
   summary: Record<string, number>;
   byDay: Row[];
   byBrand: Row[];
@@ -22,11 +25,11 @@ const drill = (kind: string, title: string, value = '') => ({
 });
 type Rub = Context['rub'];
 
-function Stats({ s, rub }: { s: Report['summary']; rub: Rub }) {
+function Stats({ s, rub, previous }: { s: Report['summary']; rub: Rub; previous?: Report }) {
   const entries: [string, string | number, string, string][] = [
     ['Сумма заказов', rub(s.orderValue), 'До вычета отмен и возвратов', 'all'],
     ['Заказы', s.orders, 'В выбранном периоде', 'all'],
-    ['Средний выполненный заказ', rub(s.average), 'Только выполненные заказы', 'completed'],
+    ['Средний чек', rub(s.average), 'Только выполненные заказы', 'completed'],
     ['Отмены', s.cancelled, 'Без переносов на другие точки', 'cancelled'],
     ['Переносы', s.transferred || 0, 'На другую точку', 'transferred'],
   ];
@@ -40,7 +43,19 @@ function Stats({ s, rub }: { s: Report['summary']; rub: Rub }) {
               <span>↗</span>
             </div>
             <div className="stat-value">{value}</div>
-            <div className="stat-foot">{foot}</div>
+            <div className="stat-foot">
+              {foot}
+              {!!previous && (
+                <small>
+                  Ранее ·{' '}
+                  {kind === 'all' && title === 'Сумма заказов'
+                    ? rub(previous.summary.orderValue)
+                    : kind === 'completed'
+                      ? rub(previous.summary.average)
+                      : previous.summary[kind === 'all' ? 'orders' : kind] || 0}
+                </small>
+              )}
+            </div>
           </button>
           {kind === 'cancelled' && (
             <button className="refund-drill" {...drill('refunds', 'Возвраты')}>
@@ -53,221 +68,383 @@ function Stats({ s, rub }: { s: Report['summary']; rub: Rub }) {
   );
 }
 
-function Chart({ data, rub }: { data: Row[]; rub: Rub }) {
-  if (!data.length)
-    return (
-      <div className="chart-empty">
-        <div>
-          <strong>Здесь появится динамика заказов</strong>
-          <span className="sub">График строится по сохранённым данным</span>
-        </div>
-      </div>
-    );
-  const max = Math.max(...data.map((d) => d.value), 1),
-    step = 645 / Math.max(data.length - 1, 1);
-  const points = data.map((d, i) => [18 + i * step, 145 - (d.value / max) * 125]);
-  const path = points.map((p) => p.join(' ')).join('L');
+import { useState } from 'react';
+import { RefreshCw, Download } from 'lucide-react';
+type Period = { from: string; to: string; branch?: string };
+type View = Context & { filters: Period; previous?: Report };
+function Range({ overview, filters }: View) {
   return (
-    <svg className="chart" viewBox="0 0 700 190" role="group" aria-label="Динамика суммы заказов по дням">
-      <path className="chart-grid" d="M15 25H680M15 70H680M15 115H680M15 160H680" />
-      <path className="chart-fill" d={'M18 160L' + path + 'L' + points.at(-1)![0] + ' 160Z'} />
-      <path className="chart-line" d={'M' + path} />
-      {points.map(([x, y], i) => (
-        <circle key={i} cx={x} cy={y} r={3} fill="#54836b">
-          <title>
-            {data[i].label}: {rub(data[i].value)}
-          </title>
-        </circle>
-      ))}
-      {points.map(([x], i) => {
-        const left = i ? x - step / 2 : 0,
-          right = i === points.length - 1 ? 700 : x + step / 2;
-        const title = 'Заказы за ' + data[i].label;
-        return (
-          <rect
-            key={i}
-            className="chart-hit"
-            x={left}
-            y="0"
-            width={right - left}
-            height="170"
-            fill="transparent"
-            tabIndex={0}
-            role="button"
-            aria-label={title + ': ' + rub(data[i].value)}
-            {...drill('day', title, data[i].label)}
-          >
-            <title>
-              {data[i].label}: {rub(data[i].value)} — открыть заказы
-            </title>
-          </rect>
-        );
-      })}
-      <text className="chart-label" x="15" y="184">
-        {data[0].label}
-      </text>
-      <text className="chart-label" x="610" y="184">
-        {data.at(-1)!.label}
-      </text>
-    </svg>
+    <form id="filters" className="toolbar">
+      <select aria-label="Точка" name="branch" defaultValue={filters.branch || ''}>
+        <option value="">Все точки</option>
+        {overview.branches.map((b) => (
+          <option key={b.id} value={b.id}>
+            {b.data.name}
+          </option>
+        ))}
+      </select>
+      <input type="hidden" name="mode" value="live" />
+      <label>
+        С <input type="date" name="from" defaultValue={filters.from} required />
+      </label>
+      <label>
+        По <input type="date" name="to" defaultValue={filters.to} required />
+      </label>
+      <button className="btn primary" type="submit">
+        Применить
+      </button>
+      <Action action="period-today">Сегодня</Action>
+    </form>
   );
 }
-
-export function Reports({
-  user,
+function Trend({ r, previous, hour, rub }: { r: Report; previous?: Report; hour: boolean; rub: Rub }) {
+  const series = hour ? r.hourlyValue || [] : r.byDay,
+    prior = hour ? previous?.hourlyValue : previous?.byDay;
+  const [focus, set] = useState(-1);
+  if (!series.length) return <Empty title="Нет заказов за период">Попробуйте другие даты</Empty>;
+  const byKey = new Map(series.map((x) => [x.label, x.value]));
+  const priorMap = new Map(prior?.map((x) => [x.label, x.value]));
+  const dates = (data: Report | undefined) => (data?.from && data.to ? Date.parse(data.from) : 0);
+  const span = hour ? 24 : r.to && dates(r) ? 1 + (Date.parse(r.to) - dates(r)) / 86400000 : 0;
+  const labels = hour
+    ? Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'))
+    : span && span <= 366
+      ? Array.from({ length: span }, (_, i) => new Date(dates(r) + 86400000 * i).toISOString().slice(0, 10))
+      : series.map((x) => x.label);
+  const data = labels.map((k, i) => ({
+    label: k,
+    value: byKey.get(k) || 0,
+    prev: priorMap.get(hour ? k : new Date(dates(previous) + 86400000 * i).toISOString().slice(0, 10)) || 0,
+  }));
+  const max = data.reduce((v, x) => Math.max(v, x.value, x.prev), 1),
+    step = 620 / Math.max(data.length, 1);
+  const x = (i: number) => 60 + step * (i + 0.5),
+    y = (v: number) => 204 - (176 * v) / max;
+  const path = (key: 'prev' | 'value') =>
+    data.map((d, i) => (i ? 'L' : 'M') + x(i) + ' ' + y(d[key])).join(' ');
+  const fmt = (s: string) => (hour ? s + ':00' : s.slice(8) + '.' + s.slice(5, 7));
+  const active = data[focus];
+  return (
+    <div className="trend">
+      <div className="legend">
+        {active ? (
+          <b>
+            {fmt(active.label)} · {rub(active.value)}
+          </b>
+        ) : (
+          'Сумма заказов'
+        )}
+        {previous && <span>Предыдущий период {active && rub(active.prev)}</span>}
+      </div>
+      <svg
+        viewBox="0 0 700 240"
+        width="100%"
+        role="group"
+        aria-label="Сумма заказов"
+        onMouseLeave={() => set(-1)}
+      >
+        <defs>
+          <linearGradient id="tint" x1="0" x2="0" y1="0" y2="1">
+            <stop stopColor="#ff6500" stopOpacity=".25" />
+            <stop offset="1" stopColor="#fff5ed" />
+          </linearGradient>
+        </defs>
+        {[0, 0.25, 0.5, 0.75, 1].map((t) => (
+          <g key={t}>
+            <path stroke="#e4e6ed" strokeDasharray="4 4" d={'M60 ' + y(t * max) + 'H680'} />
+            <text x="54" textAnchor="end" y={y(t * max) + 4}>
+              {((max * t) / 100).toLocaleString('ru', { notation: 'compact', maximumFractionDigits: 1 })}
+            </text>
+          </g>
+        ))}
+        {hour ? (
+          <>
+            <path fill="url(#tint)" d={path('value') + 'L' + x(data.length - 1) + ' 204L' + x(0) + ' 204Z'} />
+            {previous && (
+              <path fill="none" stroke="#969fac" strokeDasharray="6 5" strokeWidth="2" d={path('prev')} />
+            )}
+            <path fill="none" stroke="#ed540b" strokeWidth="3" d={path('value')} />
+          </>
+        ) : null}
+        {data.map((o, i) => (
+          <g key={o.label}>
+            {!hour && (
+              <>
+                <rect
+                  x={x(i) - step * 0.4}
+                  y={y(o.prev)}
+                  width={step * 0.36}
+                  height={204 - y(o.prev)}
+                  rx="3"
+                  fill="#dee2e9"
+                />
+                <rect
+                  x={x(i)}
+                  y={y(o.value)}
+                  width={step * 0.36}
+                  height={204 - y(o.value)}
+                  rx="3"
+                  fill={i === focus ? '#ba3900' : '#ff7939'}
+                />
+              </>
+            )}
+            {hour && i === focus && <circle cx={x(i)} cy={y(o.value)} r="5" fill="#ed540b" />}
+            {i % Math.ceil(data.length / 7) === 0 && (
+              <text x={x(i)} y="228" textAnchor="middle">
+                {fmt(o.label)}
+              </text>
+            )}
+            <rect
+              x={x(i) - step / 2}
+              width={step}
+              height="236"
+              fill="transparent"
+              className="chart-hit"
+              role="button"
+              aria-label={o.label + ' · ' + rub(o.value)}
+              tabIndex={0}
+              onMouseEnter={() => set(i)}
+              onFocus={() => set(i)}
+              onBlur={() => set(-1)}
+              {...drill(hour ? 'hour' : 'day', 'Заказы · ' + fmt(o.label), o.label)}
+            />
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}
+function Ranking({
+  data,
+  title,
+  kind,
   rub,
   label,
-  report: r,
-  filters,
-}: Context & { report: Report; filters: { from: string; to: string } }) {
+}: {
+  data: Row[];
+  title: string;
+  kind: string;
+  rub?: Rub;
+  label: Context['label'];
+}) {
+  const max = data.reduce((v, x) => Math.max(v, x.value), 1);
+  return (
+    <Panel title={title}>
+      <div className="ranking">
+        {data.length ? (
+          data.map((d, i) => (
+            <button key={i} {...drill(kind, label(d.label), d.productId || d.label)}>
+              <span>{label(d.label) || 'Без названия'}</span>
+              <b>{rub ? rub(d.value) : d.value} ↗</b>
+              <progress max={max} value={d.value} />
+            </button>
+          ))
+        ) : (
+          <Empty title="Нет данных">Измените период или точку</Empty>
+        )}
+      </div>
+    </Panel>
+  );
+}
+function Ring({ report: r, label }: { report: Report; label: Context['label'] }) {
+  let running = 0;
+  const paths = r.byFulfillment.map((d, i) => {
+    const start = running;
+    running += (100 * d.value) / Math.max(1, r.summary.orders);
+    return (
+      <circle
+        key={i}
+        cx="60"
+        cy="60"
+        r="48"
+        stroke={['#f35c11', '#745ac9', '#159678'][i % 3]}
+        fill="none"
+        strokeWidth="15"
+        pathLength="100"
+        strokeDasharray={running - start + ' ' + (100 - (running - start))}
+        strokeDashoffset={-start}
+        transform="rotate(-90 60 60)"
+        role="button"
+        className="chart-hit"
+        aria-label={label(d.label)}
+        tabIndex={0}
+        {...drill('fulfillment', label(d.label), d.label)}
+      />
+    );
+  });
+  return (
+    <Panel title="Способ получения">
+      <div className="ring">
+        <svg viewBox="0 0 120 120">
+          {paths}
+          <text x="60" y="66" textAnchor="middle">
+            {r.summary.orders || 0}
+          </text>
+        </svg>
+        <div>
+          {r.byFulfillment.map((d, i) => (
+            <button key={i} {...drill('fulfillment', label(d.label), d.label)}>
+              {label(d.label)}{' '}
+              <b>
+                {d.value} · {Math.round((100 * d.value) / r.summary.orders)} % ↗
+              </b>
+            </button>
+          ))}
+        </div>
+      </div>
+    </Panel>
+  );
+}
+export function Reports(c: View & { report: Report }) {
+  const { user, report: r, rub, label } = c;
+  const [tab, set] = useControl<number>('tab', 0),
+    [compare, toggle] = useControl<boolean>('compare', true);
   const sections: [string, Row[], boolean, string][] = [
-    ['По брендам', r.byBrand, true, 'brand'],
     ['По точкам', r.byBranch, true, 'branch'],
-    ['Статусы заказов', r.byStatus, false, 'status'],
-    ['Способы оплаты', r.byPayment, false, 'method'],
-    ['Способы получения', r.byFulfillment, false, 'fulfillment'],
-    ['Заказы по часам', r.byHour, false, 'hour'],
-    ['Популярные блюда · выполненные', r.products, true, 'product'],
+    ['Блюда', r.products, true, 'product'],
+    ['Получение', r.byFulfillment, false, 'fulfillment'],
+    ['Оплата', r.byPayment, false, 'method'],
+    ['Статусы', r.byStatus, false, 'status'],
+    ['По часам', r.byHour, false, 'hour'],
+    ['Бренды', r.byBrand, true, 'brand'],
   ];
   return (
     <>
-      <Header user={user} title="Аналитика" description="Показатели заказов приложения. Время — Москва.">
-        <Action action="export" primary>
-          ↓ Экспорт CSV
+      <Header user={user} title="Аналитика">
+        {c.previous && (
+          <button className="btn" aria-pressed={compare} onClick={() => toggle(!compare)}>
+            {compare ? 'Скрыть сравнение' : 'Сравнить'}
+          </button>
+        )}
+        <Action action="export">
+          <Download size={17} /> Экспорт CSV
         </Action>
       </Header>
-      <form id="filters" className="filter-row">
-        <label>
-          С<input type="date" name="from" defaultValue={filters.from} required />
-        </label>
-        <label>
-          По
-          <input type="date" name="to" defaultValue={filters.to} required />
-        </label>
-        <label>
-          Данные
-          <select name="mode">
-            <option value="live">Реальные</option>
-          </select>
-        </label>
-        <button className="btn primary" type="submit">
-          Применить
-        </button>
-      </form>
-      <Stats s={r.summary} rub={rub} />
-      <Panel title="Динамика суммы заказов">
-        <div className="panel-body">
-          <Chart data={r.byDay} rub={rub} />
-        </div>
-      </Panel>
-      <div className="equal-columns">
-        {sections.map(([title, data, money, kind]) => {
-          const max = data.reduce((v, row) => Math.max(v, row.value), 1);
-          return (
-            <Panel key={kind} title={title}>
-              {data.length ? (
-                <div className="panel-body metrics-list">
-                  {data.map((d, i) => (
-                    <button
-                      key={i}
-                      className="metric-row metric-drill"
-                      {...drill(kind, label(d.label), kind === 'product' ? d.productId : d.label)}
-                    >
-                      <span>{label(d.label)}</span>
-                      <progress max={max} value={d.value} />
-                      <strong>{money ? rub(d.value) : d.value} ↗</strong>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <Empty title="Пока нет данных">Отчёт заполнится после заказов</Empty>
-              )}
-            </Panel>
-          );
-        })}
+      <Range {...c} />
+      <div className="tabs-lite">
+        {['Продажи', ...sections.map((s) => s[0])].map((s, i) => (
+          <button key={s} onClick={() => set(i)} aria-pressed={i === tab}>
+            {s}
+          </button>
+        ))}
       </div>
+      <Stats s={r.summary} rub={rub} previous={compare ? c.previous : undefined} />
+      {tab === 0 && (
+        <div className="chart-grid-lite">
+          <Panel title="Сумма по дням">
+            <Trend r={r} rub={rub} hour={false} previous={compare ? c.previous : undefined} />
+          </Panel>
+          <Ring report={r} label={label} />
+        </div>
+      )}
+      {sections.map(
+        ([title, data, money, kind], i) =>
+          (i === tab - 1 || (!tab && !i)) && (
+            <Ranking key={kind} {...{ title, data, kind, label }} rub={money ? rub : undefined} />
+          )
+      )}
       <p className="report-note">
-        {r.coverage}. «Сумма заказов» включает отменённые. Оплаченная сумма и возвраты считаются отдельно.
+        {r.coverage}. Сумма до вычета отмен и возвратов. Время московское.{' '}
+        {compare && c.previous && 'Сравнение с периодом ' + c.previous.from + ' — ' + c.previous.to}
       </p>
-      <Notice title="Дополнительные отчёты требуют данных">{r.unavailable.join('. ')}</Notice>
+      {!!r.unavailable.length && (
+        <details>
+          <summary>Ограничения отчёта</summary>
+          {r.unavailable.join('. ')}
+        </details>
+      )}
     </>
   );
 }
-
-export function Dashboard(c: Context & { report: Report | null; orders: Order[] }) {
-  const { user, report, orders, rub, overview: o } = c,
-    platform = user.role === 'platform';
-  const connections = [
-    [
-      'iiko',
-      'Меню и заказы',
-      o.integrations.some((i) => i.provider === 'iiko') ? 'Ключ сохранён' : 'Не настроено',
-    ],
-    [
-      '₽',
-      'Т-Банк',
-      o.integrations.some((i) => i.provider === 'tbank')
-        ? 'Данные сохранены, требуется проверка'
-        : 'Нет данных о подключении',
-    ],
-    ['🎁', 'iikoCard', 'Готовность бонусов требует проверки'],
-    [
-      '↗',
-      'Вход по звонку',
-      o.capabilities.call === 'not_configured' ? 'Не настроен' : 'Настроен, не проверен',
-    ],
-  ];
+export function Dashboard(
+  c: View & {
+    report: Report | null;
+    orders: Order[];
+    counts?: { active: number; byStatus: Record<string, number> };
+  }
+) {
+  const { user, report: r, orders, rub, label, overview } = c;
   return (
     <>
-      <Header
-        user={user}
-        title={platform ? 'Платформа и клиенты' : 'Мой бизнес'}
-        description={
-          platform
-            ? 'Управление подключениями и обслуживание выбранного клиента.'
-            : 'Заказы, продажи и работа ваших заведений.'
-        }
-      >
+      <Header user={user} title="Обзор">
         <Action action="orders-view" data-view="preorders">
           Предзаказы
         </Action>
-        <Action action="refresh">↻ Обновить</Action>
+        <Action action="refresh">
+          <RefreshCw size={17} /> Обновить
+        </Action>
       </Header>
-      <Notice title="Приём заказов">
-        {o.capabilities.orders === 'live'
-          ? 'Реальные заказы первой точки. Способы оплаты зависят от настроек точки.'
-          : 'Приём реальных заказов отключён.'}
-      </Notice>
-      {report && <Stats s={report.summary} rub={rub} />}
-      <div className="columns">
-        <Panel title="Заказы по дням" action={<Pill>Реальные заказы</Pill>}>
-          <div className="panel-body">
-            {report ? (
-              <Chart data={report.byDay} rub={rub} />
-            ) : (
-              <Empty title="Отчёт недоступен">Для вашей роли открыт только список заказов</Empty>
-            )}
-          </div>
-        </Panel>
-        <Panel title="Подключения">
-          <div className="panel-body">
-            {connections.map(([logo, title, status]) => (
-              <div key={title} className="integration">
-                <div className="integration-logo">{logo}</div>
-                <div className="integration-text">
-                  <h3>{title}</h3>
-                  <p>{status}</p>
+      <Range {...c} />
+      {overview.capabilities.orders !== 'live' && (
+        <Notice title="Приём заказов отключён" warn>
+          Проверьте настройки бизнеса и точки.
+        </Notice>
+      )}
+      {r && (
+        <div className="stats dash-main">
+          {(
+            [
+              [
+                'Сумма заказов',
+                rub(r.summary.orderValue),
+                'all',
+                r.summary.orderValue,
+                c.previous?.summary.orderValue,
+              ],
+              ['Заказы', r.summary.orders || 0, 'all', r.summary.orders, c.previous?.summary.orders],
+              ['В работе', c.counts?.active ?? '—', 'active', 0, 0],
+            ] as const
+          ).map(([name, value, kind, now, before]) => (
+            <article key={name} className="stat">
+              <button className="stat-drill" {...drill(kind, name)}>
+                <span className="stat-label">
+                  {name}
+                  <span>↗</span>
+                </span>
+                <div className="stat-value">{value}</div>
+                <span className="stat-foot">
+                  {kind === 'active'
+                    ? 'Готовятся · ' + (c.counts?.byStatus.preparing || 0)
+                    : before
+                      ? ((now - before) / before).toLocaleString('ru', {
+                          style: 'percent',
+                          maximumFractionDigits: 1,
+                          signDisplay: 'exceptZero',
+                        }) + ' к прошлому периоду'
+                      : 'За выбранный период'}
+                </span>
+              </button>
+            </article>
+          ))}
+          {user.role !== 'analyst' && (
+            <article className="stat">
+              <button
+                className="stat-drill"
+                onClick={() => document.getElementById('order-alerts')?.scrollIntoView({ block: 'center' })}
+              >
+                <span className="stat-label">Требуют внимания</span>
+                <div className="stat-value" id="attention-count">
+                  —
                 </div>
-                <Pill kind="warn">○</Pill>
-              </div>
-            ))}
-          </div>
-        </Panel>
-      </div>
+                <span className="stat-foot">Все точки · сейчас</span>
+              </button>
+            </article>
+          )}
+        </div>
+      )}
+      <div id="order-alerts" role="region" aria-label="Заказы, требующие внимания" />
+      {r && (
+        <div className="chart-grid-lite">
+          <Panel title="Сумма по часам · МСК" action={<span id="order-sync" />}>
+            <Trend hour r={r} previous={c.previous} rub={rub} />
+          </Panel>
+          <Ranking title="Точки" data={r.byBranch} kind="branch" rub={rub} label={label} />
+        </div>
+      )}
       <Panel
         title="Последние заказы"
         action={
-          <Action action="nav" data-page="orders">
+          <Action action="orders-view" data-view="all">
             Все заказы →
           </Action>
         }
@@ -277,7 +454,7 @@ export function Dashboard(c: Context & { report: Report | null; orders: Order[] 
             <List {...c} orders={orders.slice(0, 5)} />
           </div>
         ) : (
-          <Empty title="Первый заказ впереди">Здесь появятся заказы покупателей</Empty>
+          <Empty title="Заказов нет">Выберите другой период</Empty>
         )}
       </Panel>
     </>

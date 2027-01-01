@@ -36,6 +36,7 @@ export function Push({
   path,
   data,
 }: Context & Service & { data: { enabled: boolean; jobs: Job[] } }) {
+  const [notice, preview] = useState({ title: '', body: '' });
   const [personal, setPersonal] = useState(false);
   const [busy, setBusy] = useState(false);
   async function send(url: string, body: object) {
@@ -48,18 +49,41 @@ export function Push({
       setBusy(false);
     }
   }
-  function submit(e: FormEvent<HTMLFormElement>) {
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     e.stopPropagation();
     const body = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
     if (body.due) body.due = new Date(body.due).toISOString();
     else delete body.due;
-    if (
-      !busy &&
-      data.enabled &&
-      confirm('Подтвердить рассылку для группы «' + audiences[body.audience] + '»?')
-    )
-      void send(path, body);
+    if (busy || !data.enabled) return;
+    const target = e.currentTarget;
+    setBusy(true);
+    try {
+      const preview = await api<{ guests: number; devices: number }>(path + '/preview', {
+        method: 'POST',
+        body,
+      });
+      if (!target.isConnected) return;
+      if (!preview.devices) return alert('У этой аудитории нет устройств с подпиской на акции.');
+      const time = body.due ? new Date(body.due).toLocaleString('ru') : 'сразу';
+      if (
+        confirm(
+          [
+            body.title,
+            body.body,
+            'Аудитория · ' + audiences[body.audience],
+            'Сейчас гостей · ' + preview.guests + ' / устройств · ' + preview.devices,
+            'Время · ' + time,
+            'Подтвердить рассылку?',
+          ].join('\n')
+        )
+      )
+        await send(path, body);
+    } catch (error) {
+      alert(failureText(error));
+    } finally {
+      setBusy(false);
+    }
   }
   return (
     <>
@@ -73,35 +97,61 @@ export function Push({
           Отправка недоступна до подключения FCM.
         </Notice>
       )}
-      <Panel title="Новая рассылка">
-        <form id="pushForm" onSubmit={submit}>
-          <label>
-            Заголовок
-            <input required name="title" maxLength={80} />
-          </label>
-          <label>
-            Сообщение
-            <textarea required name="body" maxLength={250} />
-          </label>
-          <label>
-            Получатели
-            <select name="audience" onChange={(e) => setPersonal(e.target.value === 'personal')}>
-              {options(audiences)}
-            </select>
-          </label>
-          <label hidden={!personal}>
-            Телефон
-            <input type="tel" name="phone" required={personal} disabled={!personal} />
-          </label>
-          <label>
-            Дата и время (пусто — сразу)
-            <input type="datetime-local" name="due" />
-          </label>
-          <button type="submit" disabled={!data.enabled || busy}>
-            Создать рассылку
-          </button>
-        </form>
-      </Panel>
+      <div className="split-view">
+        <Panel title="Новая рассылка">
+          <form id="pushForm" onSubmit={submit}>
+            <label>
+              Заголовок
+              <input
+                required
+                name="title"
+                maxLength={80}
+                onChange={(e) => preview({ ...notice, title: e.target.value })}
+              />
+            </label>
+            <label>
+              Сообщение
+              <textarea
+                required
+                name="body"
+                maxLength={250}
+                onChange={(e) => preview({ ...notice, body: e.target.value })}
+              />
+              <small>{notice.body.length} / 250</small>
+            </label>
+            <label>
+              Получатели
+              <select name="audience" onChange={(e) => setPersonal(e.target.value === 'personal')}>
+                {options(audiences)}
+              </select>
+            </label>
+            <label hidden={!personal}>
+              Телефон
+              <input type="tel" name="phone" required={personal} disabled={!personal} />
+            </label>
+            <label>
+              Дата и время (пусто — сразу)
+              <input type="datetime-local" name="due" />
+            </label>
+            <button type="submit" disabled={!data.enabled || busy}>
+              Проверить рассылку
+            </button>
+          </form>
+        </Panel>
+        <div className="phone-stage">
+          <div className="notification-phone">
+            <strong>18:30</strong>
+            <div>
+              <h3>
+                <img src="/assets/unagi-roll.png" alt="" /> {'Уведомление'}
+              </h3>
+              <b>{notice.title || 'Заголовок'}</b>
+              <p>{notice.body || 'Текст сообщения'}</p>
+            </div>
+          </div>
+          <small>Предпросмотр уведомления</small>
+        </div>
+      </div>
       <Panel title="История">
         <Table
           headers={['Заголовок', 'Аудитория', 'Время', 'Принято FCM / всего', 'Ошибки', '']}
@@ -119,7 +169,7 @@ export function Push({
               <button
                 data-stop={j.id}
                 disabled={busy}
-                onClick={() => send(path + '/' + j.id + '/cancel', {})}
+                onClick={() => confirm('Отменить эту рассылку?') && send(path + '/' + j.id + '/cancel', {})}
               >
                 Отменить
               </button>
@@ -214,6 +264,29 @@ function Rules({ manual = false, items }: { manual?: boolean; items: Rule[] }) {
 }
 
 export function Icons({ user, api, path, toast, data }: Service & Context & { data: Settings }) {
+  const [days, daysChange] = useState(7),
+    [sample, choose] = useState('none');
+  const [previewRules, update] = useState({ manual: data.manual, rules: data.rules });
+  const example =
+    previewRules.manual.find(
+      (r) =>
+        r.segment === 'all' ||
+        r.segment === sample ||
+        (sample === 'both' && (r.segment === 'regular' || r.segment === 'inactive'))
+    ) ||
+    [...previewRules.rules]
+      .sort((a, b) => (b.days || 0) - (a.days || 0))
+      .find((r) => r.days && r.days <= days);
+  const icon = example?.icon || 'default';
+  function readRules() {
+    const read = (id: string) =>
+      Array.from(document.querySelectorAll('#icon-settings #' + id + ' .icon-rule'), (row) => ({
+        icon: row.querySelector<HTMLSelectElement>('[name=icon]')!.value,
+        days: row.querySelector('input')?.valueAsNumber,
+        segment: row.querySelector<HTMLSelectElement>('[name=segment]')?.value,
+      }));
+    update({ manual: read('segments'), rules: read('thresholds') });
+  }
   const revision = useRef(data.revision);
   const [draft, setDraft] = useState(data.draft ? Date.now() : 0);
   const [saving, setSaving] = useState(false);
@@ -259,52 +332,105 @@ export function Icons({ user, api, path, toast, data }: Service & Context & { da
   return (
     <>
       <Header user={user} title="Настройки приложения" description="Android · UNAGI с версии 212" />
-      <Panel title="Иконка приложения">
-        <div className="panel-body icon-settings">
-          <div className="icon-gallery">
-            {Object.entries(styles).map(([id, name]) => (
-              <div key={id}>
-                <div className={'icon-sample sample-' + id}>
+      <div className="split-view">
+        <Panel title="Иконка приложения">
+          <div className="panel-body icon-settings">
+            <div className="icon-gallery">
+              {Object.entries(styles).map(([id, name]) => (
+                <div key={id}>
+                  <div className={'icon-sample sample-' + id}>
+                    <img
+                      alt=""
+                      src={
+                        '/assets/' +
+                        (id.startsWith('roll')
+                          ? id + '.webp'
+                          : id === 'default'
+                            ? 'unagi-roll.png'
+                            : 'unagi-logo.png')
+                      }
+                    />
+                  </div>
+                  {name}
+                </div>
+              ))}
+            </div>
+            <p>
+              На телефоне значок обновляется при фоновой проверке. Android может отложить её. В версии Google
+              Play требуется согласие клиента. На iPhone фоновая смена не поддерживается.
+            </p>
+            <form
+              id="icon-settings"
+              onSubmit={submit}
+              onChange={readRules}
+              onClick={() => queueMicrotask(readRules)}
+            >
+              <h3>После перерыва</h3>
+              <p>
+                Сутки с последнего использования на этом телефоне. Действует последний достигнутый срок. При
+                возвращении восстанавливается основная иконка.
+              </p>
+              <Rules items={data.rules} />
+              <h3>Назначить по сегменту</h3>
+              <p>
+                Первое совпадение сверху важнее сроков. Назначение действует до удаления правила или выхода из
+                сегмента. Учитываются завершённые заказы.
+              </p>
+              <Rules manual items={data.manual} />
+              <p>Чтобы вернуть стандартный значок всем, удалите все правила и сохраните настройки.</p>
+              <button type="submit" className="primary" disabled={saving}>
+                Сохранить настройки
+              </button>
+            </form>
+          </div>
+        </Panel>
+        <div className="side-info">
+          <Panel title="Проверка правила">
+            <div className="panel-body">
+              <div className="icon-stage">
+                <div className={'icon-sample sample-' + icon}>
                   <img
-                    alt=""
+                    alt={styles[icon]}
                     src={
                       '/assets/' +
-                      (id.startsWith('roll')
-                        ? id + '.webp'
-                        : id === 'default'
+                      (icon.startsWith('roll')
+                        ? icon + '.webp'
+                        : icon === 'default'
                           ? 'unagi-roll.png'
                           : 'unagi-logo.png')
                     }
                   />
                 </div>
-                {name}
+                {styles[icon]}
               </div>
-            ))}
-          </div>
-          <p>
-            На телефоне значок обновляется при фоновой проверке. Android может отложить её. В версии Google
-            Play требуется согласие клиента. На iPhone фоновая смена не поддерживается.
-          </p>
-          <form id="icon-settings" onSubmit={submit}>
-            <h3>После перерыва</h3>
-            <p>
-              Сутки с последнего использования на этом телефоне. Действует последний достигнутый срок. При
-              возвращении восстанавливается основная иконка.
-            </p>
-            <Rules items={data.rules} />
-            <h3>Назначить по сегменту</h3>
-            <p>
-              Первое совпадение сверху важнее сроков. Назначение действует до удаления правила или выхода из
-              сегмента. Учитываются завершённые заказы.
-            </p>
-            <Rules manual items={data.manual} />
-            <p>Чтобы вернуть стандартный значок всем, удалите все правила и сохраните настройки.</p>
-            <button type="submit" className="primary" disabled={saving}>
-              Сохранить настройки
-            </button>
-          </form>
+              <label>
+                Дней без запуска
+                <input
+                  type="number"
+                  min="0"
+                  value={days}
+                  onChange={(e) => daysChange(Number(e.target.value))}
+                />
+              </label>
+              <label>
+                Пример гостя
+                <select value={sample} onChange={(e) => choose(e.target.value)}>
+                  <option value="none">Один недавний заказ</option>
+                  {options(segments)}
+                  <option value="both">От трёх заказов и перерыв более 30 дней</option>
+                </select>
+              </label>
+              <p className="dim">
+                {example?.segment
+                  ? 'Назначение по сегменту'
+                  : example?.days
+                    ? 'Правило от ' + example.days + ' дн.'
+                    : 'Основная иконка'}
+              </p>
+            </div>
+          </Panel>
         </div>
-      </Panel>
+      </div>
       <Panel title="Изображение для следующей сборки">
         <div className="panel-body icon-settings">
           <p>
@@ -350,9 +476,10 @@ export function Icons({ user, api, path, toast, data }: Service & Context & { da
 }
 
 interface Appearance {
+  products: { name: string; priceMinor: number; image: string; id: string }[];
   selectedBrand: string;
   palettes: { name: string }[];
-  theme: { draft: Record<string, string>; history: unknown[]; version: number };
+  theme: { published?: unknown; draft: Record<string, string>; history: unknown[]; version: number };
 }
 const colors = {
   background: 'Фон приложения',
@@ -364,7 +491,15 @@ const colors = {
   secondary: 'Акцентный фон',
   price: 'Цена',
 };
-export function Theme({ user, overview, selectedBrand, theme, palettes }: Context & Appearance) {
+export function Theme({
+  user,
+  overview,
+  selectedBrand,
+  theme,
+  palettes,
+  products,
+  rub,
+}: Context & Appearance) {
   const d = theme.draft;
   return (
     <>
@@ -373,6 +508,7 @@ export function Theme({ user, overview, selectedBrand, theme, palettes }: Contex
         title="Оформление приложения"
         description="Черновик можно проверить перед публикацией."
       >
+        {!!theme.published && <Action action="compare-theme">Показать опубликованную</Action>}
         <Action action="publish-theme" primary>
           Опубликовать
         </Action>
@@ -473,20 +609,21 @@ export function Theme({ user, overview, selectedBrand, theme, palettes }: Contex
             </div>
             <h3>Что попробуем?</h3>
             <div className="section-space phone-grid">
-              {[
-                ['🍣', 'Филадельфия', '590 ₽'],
-                ['🍱', 'Вечер вдвоём', '1 490 ₽'],
-              ].map(([img, title, price]) => (
-                <div key={title} className="phone-product">
-                  <div className="phone-art">{img}</div>
-                  {title}
-                  <div className="phone-price">{price}</div>
+              {products.map((item) => (
+                <div key={item.id} className="phone-product">
+                  <img className="dish-photo" src={item.image} alt="" />
+                  {item.name}
+                  <div className="phone-price">{rub(item.priceMinor)}</div>
                   <div className="phone-button">В корзину</div>
                 </div>
               ))}
             </div>
           </div>
-          <p className="report-note">Условный предпросмотр, не реальные цены бренда.</p>
+          <p className="report-note">
+            {products.length
+              ? 'Пример на блюдах из опубликованного меню'
+              : 'Нет доступных фотографий из меню'}
+          </p>
         </div>
       </div>
     </>

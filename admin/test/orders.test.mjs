@@ -29,6 +29,8 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     if(path==='/api/platform/tenants')json=[{id:'demo',name:'Тест'}];
     if(path.endsWith('/overview'))json={integrations:[],brands:[{id:'brand',data:{name:'Бренд',active:true}}],branches:[{id:'point',data:{name:'Точка',brandId:'brand',modes:{}}}],capabilities:{orders:'live'}};
     if(path.endsWith('/reports'))json={summary:{},byDay:[{label:'2027-01-01',value:1}],byBrand:[],byBranch:[{label:'Точка',value:1}],byStatus:[],byPayment:[],byFulfillment:[],byHour:[],products:[],unavailable:[]};
+    if(path.endsWith('/reports'))Object.assign(json,{from:'2027-01-01',to:'2027-01-03',summary:{orderValue:18644000,orders:126,average:154000,completed:100,cancelled:11,transferred:6},byFulfillment:[{label:'delivery',value:79},{label:'pickup',value:47}],hourlyValue:[{label:'12',value:250000},{label:'13',value:300000}]});
+    if(path.endsWith('/published-menu/brand')||path.endsWith('/menu-preview/brand'))json={revision:1,publishedRevision:1,categories:[['a','Роллы']],products:[{id:'one',name:'Ролл',category:'a',priceMinor:path.includes('published-menu')?40000:45000,canAddToCart:true}]};
     if(path.endsWith('/guest-segments'))json={segments:[],sync:null};
     if(path.endsWith('/guest-segments/search'))json={guests:[],count:0,registered:0,overall:0};
     if(path.endsWith('/guest-segments/sync/settings'))json={minutes:15,added:0};
@@ -125,6 +127,26 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     assert.deepEqual(errors,[],key+' '+errors.join(', '));
     const title=await page.locator('#content h1').textContent();
     assert.doesNotMatch(title,/Не удалось/,key);
+    for(const width of [390,1218]){
+      await page.setViewportSize({width,height:909});
+      assert.equal(await page.evaluate(()=>document.body.scrollWidth),width,key+' at '+width);
+    }
+    if(process.env.UNAGI_UI_PREVIEWS&&role==='platform')await page.screenshot({path:process.env.UNAGI_UI_PREVIEWS+'/'+key+'.png'});
+
+    if(key==='catalog'){
+      await page.getByRole('button',{name:'Показать изменения'}).click();
+      assert.match(await page.locator('#record-info').innerText(),/450/);
+      await page.locator('.find input').fill('другое');
+      await page.getByText('Ничего не найдено').waitFor();
+      await page.reload();
+      await page.getByText('Ничего не найдено').waitFor();
+      assert.equal(await page.locator('.find input').inputValue(),'другое');
+      await page.locator('.find input').clear();
+    }
+    if(key==='push'){
+      await page.locator('#pushForm [name=title]').fill('Проверка');
+      assert.match(await page.locator('.notification-phone').innerText(),/Проверка/);
+    }
     if(key==='segments'){
       await page.getByRole('button',{name:'Постоянные',exact:true}).click();
       assert.equal(await page.locator('#guest-rules [name=value]').inputValue(),'3');
@@ -137,6 +159,7 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
       await page.locator('#add-threshold').click();
       const request=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/app-icons'));
       await page.locator('#thresholds input').fill('7');
+      await page.locator('.icon-stage .sample-sun').waitFor();
       await page.locator('#icon-settings button[type=submit]').click();
       assert.deepEqual((await request).postDataJSON(),{revision:2,rules:[{days:7,icon:'sun'}],manual:[{segment:'new',icon:'roll12'}]});
     }

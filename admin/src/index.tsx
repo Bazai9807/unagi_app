@@ -24,6 +24,8 @@ export function guests(target: Element, props: ComponentProps<typeof Guests>) {
 }
 
 import {
+  ListFilter,
+  RefreshCw,
   LayoutDashboard,
   Building2,
   MailPlus,
@@ -49,6 +51,8 @@ import {
 } from 'lucide-react';
 
 const navIcons: Record<string, LucideIcon> = {
+  segments: ListFilter,
+  guestSync: RefreshCw,
   overview: LayoutDashboard,
   tenants: Building2,
   invitations: MailPlus,
@@ -107,28 +111,11 @@ export function shell(target: Element, { nav, page, tenant, tenants, user, label
         </div>
 
         <nav aria-label={portalTitle}>
-          {nav.map(([key, title]) => {
-            if (!['guests', 'appSettings'].includes(key)) return link(key, title, true);
-            const group =
-              key === 'guests'
-                ? [
-                    ['guests', 'Гости'],
-                    ['segments', 'Сегментация гостей'],
-                  ]
-                : [
-                    ['appSettings', 'Настройки приложения'],
-                    ...(platform ? [['guestSync', 'Синхронизация гостей']] : []),
-                  ];
-            return (
-              <details key={key} className="nav-group" open={group.some(([k]) => page === k)}>
-                <summary className="nav-link">
-                  <NavIcon id={key} />
-                  {title}
-                </summary>
-                <div>{group.map(([k, n]) => link(k, n))}</div>
-              </details>
-            );
-          })}
+          {nav.map(([key, title]) => (
+            <div className={'nav-unit unit-' + key} key={key}>
+              {link(key, title, true)}
+            </div>
+          ))}
         </nav>
         <div className="side-bottom">
           {platform && (
@@ -164,12 +151,31 @@ export function shell(target: Element, { nav, page, tenant, tenants, user, label
       </aside>
       <div className="main">
         <div id="import-warning" role="alert" />
-        <main className="content" id="content">
+        {!['overview', 'orders'].includes(page) && (
+          <details className="alert-fold">
+            <summary id="attention-toggle" hidden></summary>
+            <div id="extra-alerts" />
+          </details>
+        )}
+        <main
+          className={'content ' + (page === 'orders' ? '' : 'studio studio-' + page)}
+          id="content"
+          data-store={'unagi.business.v1.' + JSON.stringify([user.id, user.role]) + '.controls'}
+          data-section={JSON.stringify([tenant, page])}
+        >
           <div className="loading">Загружаем данные…</div>
         </main>
       </div>
     </div>
   );
+  const rail = target.querySelector('nav'),
+    current = rail?.querySelector('[aria-current="page"]');
+  if (rail && current) {
+    const viewport = rail.getBoundingClientRect(),
+      item = current.getBoundingClientRect();
+    rail.scrollTop += Math.max(0, item.bottom - viewport.bottom) + Math.min(0, item.top - viewport.top);
+    rail.scrollLeft += Math.max(0, item.right - viewport.right) + Math.min(0, item.left - viewport.left);
+  }
 }
 
 export function auth(target: Element, invitation: boolean) {

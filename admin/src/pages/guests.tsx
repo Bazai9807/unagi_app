@@ -1,3 +1,4 @@
+import { Pair, Portrait } from './directory';
 import { useEffect, useState, useRef } from 'react';
 import {
   type API,
@@ -227,6 +228,29 @@ export function Guests(c: GuestProps) {
     (initial.definition?.rules || []).map((rule, key) => ({ rule, key }))
   );
   const counter = useRef(rules.length);
+  const [selectedGuest, selectGuest] = useState<Guest>();
+  type Recent = { id: string; number?: string; created_at: string; archived?: boolean; total: number };
+  const [recent, history] = useState<Recent[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (selectedGuest && !selectedGuest.anonymous)
+      api<{ orders: Recent[] }>(path + '/history', {
+        method: 'POST',
+        body: { token: selectedGuest.token, page: 1 },
+      })
+        .then((r) => {
+          if (live) history(r.orders.slice(0, 4));
+        })
+        .catch((e) => {
+          if (live) {
+            history([]);
+            report(e);
+          }
+        });
+    return () => {
+      live = false;
+    };
+  }, [selectedGuest]);
   const [result, setResult] = useState<Page>();
   const [page, setPage] = useState(view?.page || 1);
   const [saving, setSaving] = useState(false);
@@ -251,6 +275,8 @@ export function Guests(c: GuestProps) {
       if (!f.isConnected || request !== serial.current) return;
       c.record({ ...q, saved: initial.revision ? '' : selected });
       setResult(data);
+      selectGuest(undefined);
+      history(null);
       setPage(n);
     } catch (error) {
       if (f.isConnected && request === serial.current) report(error);
@@ -259,6 +285,18 @@ export function Guests(c: GuestProps) {
   useEffect(() => {
     void search(initial.revision ? 1 : view?.page || 1);
   }, [initial]);
+  const delayed = useRef<number | undefined>(undefined);
+  function schedule() {
+    if (!builder) return;
+    window.clearTimeout(delayed.current);
+    delayed.current = window.setTimeout(() => {
+      if (form.current?.checkValidity()) void search();
+    }, 450);
+  }
+  useEffect(() => {
+    if (builder && counter.current > 0) schedule();
+    return () => window.clearTimeout(delayed.current);
+  }, [rules]);
   function preset(name: string, def?: Definition) {
     const entry = { name, definition: def };
     // Loading a template clears the saved ID before any subsequent save.
@@ -316,193 +354,289 @@ export function Guests(c: GuestProps) {
           </>
         )}
       </Header>
-      <form
-        id="guest-search"
-        key={initial.revision}
-        ref={form}
-        className="guest-editor"
-        onSubmit={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          void search();
-        }}
-        onChange={(e) => {
-          const el = e.target;
-          if (!(el instanceof HTMLSelectElement)) return;
-          if (el.name === 'saved') c.reload(el.value).catch(report);
-          if (['registered', 'sort'].includes(el.name)) void search();
-        }}
-      >
-        {builder && (
-          <>
-            <div className="guest-tabs">
-              {templates.map(([name, rule]) => (
-                <button
-                  type="button"
-                  key={name}
-                  className="btn"
-                  onClick={() => preset(rule ? name : '', rule ? { match: 'all', rules: [rule] } : undefined)}
-                >
-                  {name}
-                </button>
-              ))}
-            </div>
-            <div className="guest-saved">
-              <Select
-                name="saved"
-                title="Мои сегменты"
-                value={editing?.id || ''}
-                options={[['', 'Новый сегмент'], ...segments.map((x) => [x.id, x.name])]}
-              />
-              {editing && (
-                <>
+      <div className={builder ? 'split-view segments-view' : ''}>
+        <form
+          id="guest-search"
+          key={initial.revision}
+          ref={form}
+          className="guest-editor"
+          onSubmit={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            void search();
+          }}
+          onChange={(e) => {
+            if (builder && (e.target.name === 'match' || e.target.closest('#guest-rules'))) schedule();
+            const el = e.target;
+            if (!(el instanceof HTMLSelectElement)) return;
+            if (el.name === 'saved') c.reload(el.value).catch(report);
+            if (['registered', 'sort'].includes(el.name)) void search();
+          }}
+        >
+          {builder && (
+            <>
+              <div className="guest-tabs">
+                {templates.map(([name, rule]) => (
                   <button
                     type="button"
+                    key={name}
                     className="btn"
-                    onClick={() => preset((editing.name + ' (копия)').slice(0, 80), editing.definition)}
+                    onClick={() =>
+                      preset(rule ? name : '', rule ? { match: 'all', rules: [rule] } : undefined)
+                    }
                   >
-                    Дублировать
+                    {name}
                   </button>
-                  <button type="button" className="btn" onClick={() => c.remove(editing)}>
-                    Удалить
-                  </button>
-                </>
-              )}
-            </div>
-            <div className="guest-saved">
-              <label className="field">
-                <span>Название сегмента</span>
-                <input
-                  name="name"
-                  maxLength={80}
-                  defaultValue={initial.name}
-                  placeholder="Например, постоянные гости"
+                ))}
+              </div>
+              <div className="guest-saved">
+                <Select
+                  name="saved"
+                  title="Мои сегменты"
+                  value={editing?.id || ''}
+                  options={[['', 'Новый сегмент'], ...segments.map((x) => [x.id, x.name])]}
                 />
-              </label>
+                {editing && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => preset((editing.name + ' (копия)').slice(0, 80), editing.definition)}
+                    >
+                      Дублировать
+                    </button>
+                    <button type="button" className="btn" onClick={() => c.remove(editing)}>
+                      Удалить
+                    </button>
+                  </>
+                )}
+              </div>
+              <div className="guest-saved">
+                <label className="field">
+                  <span>Название сегмента</span>
+                  <input
+                    name="name"
+                    maxLength={80}
+                    defaultValue={initial.name}
+                    placeholder="Например, постоянные гости"
+                  />
+                </label>
+                <Select
+                  name="match"
+                  title="Гость соответствует"
+                  value={initial.definition?.match}
+                  options={[
+                    ['all', 'Всем условиям'],
+                    ['any', 'Любому условию'],
+                  ]}
+                />
+              </div>
+              <div id="guest-rules">
+                {rules.map(({ key, rule }) => (
+                  <RuleEditor
+                    key={key}
+                    overview={c.overview}
+                    rule={rule}
+                    remove={() => setRules(rules.filter((x) => x.key !== key))}
+                  />
+                ))}
+              </div>
+              <div className="guest-actions">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    if (rules.length >= 20) return toast('Максимум 20 условий');
+                    setRules([
+                      ...rules,
+                      { key: counter.current++, rule: { field: 'orders', op: 'gte', value: 1 } },
+                    ]);
+                  }}
+                >
+                  + Условие
+                </button>
+                <button type="button" className="btn primary" disabled={saving} onClick={save}>
+                  {editing ? 'Сохранить изменения' : 'Сохранить сегмент'}
+                </button>
+              </div>
+              <p className="dim">
+                Суммы и даты учитывают завершённые заказы. Время московское. Условия по блюду, точке, бренду и
+                оплате проверяются по истории гостя.
+              </p>
+            </>
+          )}
+          <div className="guest-saved">
+            {!builder && (
               <Select
-                name="match"
-                title="Гость соответствует"
-                value={initial.definition?.match}
+                name="registered"
+                title="Регистрация в приложении"
+                value={view?.registered}
                 options={[
-                  ['all', 'Всем условиям'],
-                  ['any', 'Любому условию'],
+                  ['', 'Все гости'],
+                  ['yes', 'Зарегистрированы'],
+                  ['no', 'Без регистрации'],
                 ]}
               />
-            </div>
-            <div id="guest-rules">
-              {rules.map(({ key, rule }) => (
-                <RuleEditor
-                  key={key}
-                  overview={c.overview}
-                  rule={rule}
-                  remove={() => setRules(rules.filter((x) => x.key !== key))}
-                />
-              ))}
-            </div>
-            <div className="guest-actions">
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  if (rules.length >= 20) return toast('Максимум 20 условий');
-                  setRules([
-                    ...rules,
-                    { key: counter.current++, rule: { field: 'orders', op: 'gte', value: 1 } },
-                  ]);
-                }}
-              >
-                + Условие
-              </button>
-              <button type="button" className="btn primary" disabled={saving} onClick={save}>
-                {editing ? 'Сохранить изменения' : 'Сохранить сегмент'}
-              </button>
-            </div>
-            <p className="dim">
-              Суммы и даты учитывают завершённые заказы. Время московское. Условия по блюду, точке, бренду и
-              оплате проверяются по истории гостя.
-            </p>
-          </>
-        )}
-        <div className="guest-saved">
-          {!builder && (
+            )}
+            <label className="field">
+              <span>Поиск по телефону</span>
+              <input
+                name="number"
+                defaultValue={initial.revision ? '' : view?.number}
+                type="tel"
+                placeholder="+7 999 000-00-00"
+              />
+            </label>
             <Select
-              name="registered"
-              title="Регистрация в приложении"
-              value={view?.registered}
+              name="sort"
+              title="Сортировка"
+              value={initial.revision ? 'last' : view?.sort}
               options={[
-                ['', 'Все гости'],
-                ['yes', 'Зарегистрированы'],
-                ['no', 'Без регистрации'],
+                ['last', 'Последний заказ'],
+                ['first', 'Первый заказ'],
+                ['orders', 'Количество заказов'],
+                ['total', 'Сумма заказов'],
+                ['average', 'Средний чек'],
               ]}
             />
-          )}
-          <label className="field">
-            <span>Поиск по телефону</span>
-            <input
-              name="number"
-              defaultValue={initial.revision ? '' : view?.number}
-              type="tel"
-              placeholder="+7 999 000-00-00"
-            />
-          </label>
-          <Select
-            name="sort"
-            title="Сортировка"
-            value={initial.revision ? 'last' : view?.sort}
-            options={[
-              ['last', 'Последний заказ'],
-              ['first', 'Первый заказ'],
-              ['orders', 'Количество заказов'],
-              ['total', 'Сумма заказов'],
-              ['average', 'Средний чек'],
-            ]}
-          />
-          <button className="btn primary" type="submit">
-            {builder ? 'Показать гостей' : 'Найти'}
-          </button>
-          <button type="button" className="btn" onClick={() => c.reload().catch(report)}>
-            Сбросить
-          </button>
-        </div>
-      </form>
+            <button className="btn primary" type="submit">
+              {builder ? 'Показать гостей' : 'Найти'}
+            </button>
+            <button type="button" className="btn" onClick={() => c.reload().catch(report)}>
+              Сбросить
+            </button>
+          </div>
+        </form>
+        {builder && (
+          <div className="side-info">
+            <Panel title="В выборке">
+              <div className="panel-body">
+                {result ? (
+                  <>
+                    <h2>{result.count.toLocaleString('ru')}</h2>
+                    <p>из {result.overall.toLocaleString('ru')} гостей</p>
+                    <progress value={result.count} max={Math.max(1, result.overall)} />
+                    {result.guests.slice(0, 3).map((g) => (
+                      <Portrait key={g.token} name={g.name || 'Гость'} sub={g.phone} />
+                    ))}
+                  </>
+                ) : (
+                  <p>Расчёт выборки…</p>
+                )}
+              </div>
+            </Panel>
+          </div>
+        )}
+      </div>
       <div id="guest-results" aria-live="polite">
         {result && (
           <>
-            <Panel
-              title={'Гости · ' + result.count}
-              action={
-                <span className="dim">
-                  В базе {result.overall} · зарегистрированы {result.registered}
-                </span>
-              }
-            >
-              <Table
-                headers={[
-                  'Гость и телефон',
-                  'В приложении',
-                  'Источник',
-                  'Заказов',
-                  'Сумма',
-                  'Средний чек',
-                  'Последний заказ · МСК',
-                ]}
-                rows={result.guests.map((g) => [
-                  <button className="guest-link" onClick={() => c.open(g).catch(report)}>
-                    <strong>{g.anonymous ? 'Служебный номер' : g.name || 'Имя не указано'} ↗</strong>
-                    <br />
-                    {g.phone || '—'}
-                  </button>,
-                  <Pill kind={g.registered ? 'good' : ''}>{g.registered ? 'Да' : 'Нет'}</Pill>,
-                  g.iiko ? (g.registered ? 'iiko и приложение' : 'iiko') : 'Приложение',
-                  g.orders,
-                  rub(g.total),
-                  rub(g.average),
-                  g.last ? orderDate(g.last) : '—',
-                ])}
+            <div className={selectedGuest ? 'split-view' : ''}>
+              <Panel
+                title={'Гости · ' + result.count}
+                action={
+                  <span className="dim">
+                    В базе {result.overall} · зарегистрированы {result.registered}
+                  </span>
+                }
               >
-                <Empty title="Гости не найдены">Измените условия или сбросьте фильтр</Empty>
-              </Table>
-            </Panel>
+                <Table
+                  headers={
+                    selectedGuest
+                      ? ['Гость и телефон', 'Заказы', 'Сумма']
+                      : [
+                          'Гость и телефон',
+                          'В приложении',
+                          'Источник',
+                          'Заказы',
+                          'Сумма',
+                          'Средний чек',
+                          'Последний заказ · МСК',
+                        ]
+                  }
+                  rows={result.guests.map((g) => [
+                    <button
+                      type="button"
+                      className="guest-link"
+                      aria-pressed={g === selectedGuest}
+                      onClick={() => {
+                        if (selectedGuest !== g) {
+                          history(null);
+                          selectGuest(g);
+                        }
+                        if (matchMedia('(max-width:1050px)').matches)
+                          requestAnimationFrame(() =>
+                            document.querySelector('#guest-card')?.scrollIntoView()
+                          );
+                      }}
+                    >
+                      <Portrait
+                        name={g.anonymous ? 'Служебный номер' : g.name || 'Имя не указано'}
+                        sub={g.phone || '—'}
+                      />
+                    </button>,
+                    ...(selectedGuest
+                      ? []
+                      : [
+                          <Pill kind={g.registered ? '' : 'warn'}>{g.registered ? 'Да' : 'Нет'}</Pill>,
+                          g.iiko ? (g.registered ? 'iiko и приложение' : 'iiko') : 'Приложение',
+                        ]),
+                    g.orders,
+                    rub(g.total),
+                    ...(selectedGuest ? [] : [rub(g.average), g.last ? orderDate(g.last) : '—']),
+                  ])}
+                >
+                  <Empty title="Гости не найдены">Измените условия или сбросьте фильтр</Empty>
+                </Table>
+              </Panel>
+              {selectedGuest && (
+                <div className="side-info" id="guest-card">
+                  <Panel
+                    title="Карточка гостя"
+                    action={
+                      <button className="btn" onClick={() => selectGuest(undefined)}>
+                        Закрыть
+                      </button>
+                    }
+                  >
+                    <div className="panel-body">
+                      <Portrait
+                        name={selectedGuest.anonymous ? 'Служебный номер' : selectedGuest.name || 'Гость'}
+                        sub={selectedGuest.phone}
+                      />
+                      <Pair title="В приложении">{selectedGuest.registered ? 'Да' : 'Нет'}</Pair>
+                      <Pair title="Всего заказов">{selectedGuest.orders}</Pair>
+                      <Pair title="Сумма">{rub(selectedGuest.total)}</Pair>
+                      <Pair title="Средний чек">{rub(selectedGuest.average)}</Pair>
+                      {!selectedGuest.anonymous && (
+                        <>
+                          <h3>Последние заказы</h3>
+                          {recent === null
+                            ? 'Загрузка…'
+                            : recent.map((o) => (
+                                <button
+                                  key={o.id}
+                                  className="pair"
+                                  data-action={o.archived ? undefined : 'order'}
+                                  data-id={o.id}
+                                  disabled={o.archived}
+                                >
+                                  <span>
+                                    № {o.number || '—'} · {orderDate(o.created_at)}
+                                  </span>
+                                  <strong>{rub(o.total)}</strong>
+                                </button>
+                              ))}
+                          <button className="btn" onClick={() => c.open(selectedGuest).catch(report)}>
+                            Вся история →
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </Panel>
+                </div>
+              )}
+            </div>
             {pages > 1 && (
               <nav className="orders-pagination">
                 <button className="btn" disabled={page === 1} onClick={() => search(page - 1)}>
@@ -529,7 +663,12 @@ export function Sync({
   path,
   toast,
 }: Context & {
-  data: { minutes: number; last_run?: string; added: number };
+  data: {
+    history?: { created_at: string; added: number }[];
+    minutes: number;
+    last_run?: string;
+    added: number;
+  };
   api: API;
   path: string;
   toast: Notify;
@@ -541,6 +680,17 @@ export function Sync({
         title="Синхронизация гостей"
         description="Настройка действует для выбранного бизнеса. В справочник попадают только новые номера из импортированных заказов iiko."
       />
+      <div className="sync-summary">
+        <Panel title="Последняя проверка">
+          <h2>{data.last_run ? orderDate(data.last_run) : '—'}</h2>
+        </Panel>
+        <Panel title="Добавлено гостей">
+          <h2>{data.added ?? '—'}</h2>
+        </Panel>
+        <Panel title="Следующая сверка">
+          <h2>{data.last_run ? orderDate(Date.parse(data.last_run) + data.minutes * 60000) : '—'}</h2>
+        </Panel>
+      </div>
       <form
         className="guest-editor"
         id="sync-settings"
@@ -551,6 +701,7 @@ export function Sync({
           try {
             await api(path, { method: 'PUT', body: { minutes } });
             toast('Интервал сохранён');
+            location.reload();
           } catch (error) {
             toast(failureText(error));
           }
@@ -569,6 +720,14 @@ export function Sync({
           Сохранить
         </button>
       </form>
+      <Panel title="История проверок">
+        <Table
+          headers={['Когда · МСК', 'Добавлено гостей']}
+          rows={(data.history || []).map((x) => [orderDate(x.created_at), x.added])}
+        >
+          <Empty title="История пока пуста">Здесь появятся следующие десять проверок</Empty>
+        </Table>
+      </Panel>
     </>
   );
 }

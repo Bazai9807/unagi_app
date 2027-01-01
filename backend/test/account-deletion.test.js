@@ -27,6 +27,26 @@ test('public deletion request is stored encrypted and limited to the business ow
     assert.equal(result.json()[0].name,'Покупатель');
     assert.equal((await app.inject({url:'/api/admin/unagi/account-deletion-requests'})).statusCode,401);
     assert.equal((await app.inject({method:'POST',url:'/api/public/account-deletion',headers:{origin:'https://other.invalid'},payload:{phone:'+79000000011'}})).statusCode,403);
+    const me=(await app.inject({url:'/api/auth/me',headers:{cookie}})).json();
+    const headers={cookie,origin,'x-csrf-token':me.csrf};
+    await db.query("INSERT INTO users(id,tenant_id,email,name,role,password) SELECT 'studio-member',tenant_id,'member@example.test','Тест','operator',password FROM users WHERE id=$1",[me.id]);
+    const member=await app.inject({method:'POST',url:'/api/auth/login',headers:{origin},payload:{email:'member@example.test',password}});
+    assert.equal(member.statusCode,200);
+    const changeRole=(role,id='studio-member')=>app.inject({method:'PATCH',url:'/api/admin/unagi/users/'+id,headers,payload:{role}});
+    assert.equal((await changeRole('owner')).statusCode,400);
+    assert.equal((await changeRole('manager',me.id)).statusCode,400);
+    assert.equal((await changeRole('manager')).statusCode,200);
+    assert.equal((await db.query("SELECT role FROM users WHERE id='studio-member'")).rows[0].role,'manager');
+    assert.equal((await db.query("SELECT 1 FROM sessions WHERE user_id='studio-member'")).rows.length,0);
+    const patch=(status,owner=false,retention=false)=>app.inject({method:'PATCH',url:'/api/admin/unagi/account-deletion-requests/'+result.json()[0].id,headers,payload:{status,owner,retention}});
+    assert.equal((await patch('verified',true,true)).statusCode,409);
+    assert.equal((await patch('review')).statusCode,200);
+    assert.equal((await patch('verified')).statusCode,400);
+    assert.equal((await patch('verified',true,true)).statusCode,200);
+    assert.equal((await patch('review')).statusCode,409);
+    assert.equal((await app.inject({url:'/api/auth/logins',headers})).json().length,1);
+    const audience=await app.inject({method:'POST',url:'/api/admin/unagi/push/preview',headers,payload:{audience:'regular',title:'Тест',body:'Проверка'}});
+    assert.deepEqual(audience.json(),{devices:0,guests:0});
     await request();await request();assert.equal((await request()).statusCode,429);
   }finally{await app?.close();await db.close();}
 });

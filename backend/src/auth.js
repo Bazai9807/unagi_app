@@ -62,9 +62,14 @@ export function registerAuth(app,db,config){
     const user=await one(db,'SELECT * FROM users WHERE email=$1',[body.email.toLowerCase()]);
     const valid=await checkPassword(body.password,user?.password);need(valid&&user?.active,401,'Неверные данные входа');
     const raw=token(),csrf=token();await db.query('INSERT INTO sessions(token_hash,user_id,csrf,expires_at) VALUES($1,$2,$3,now()+interval \'8 hours\')',[hash(raw),user.id,csrf]);
-    await audit(db,user.tenant_id,user.id,'auth.login',user.id);
+    const ua=req.headers['user-agent']||'';
+    const device=/Android|iPhone|iPad|Windows|Macintosh|Linux/i.exec(ua)?.[0]||'Другое устройство';
+    const browser=/YaBrowser/.test(ua)?'Яндекс Браузер':/Edg/.test(ua)?'Edge':/Firefox|Chrome|Safari/i.exec(ua)?.[0]||'Браузер';
+    await audit(db,user.tenant_id,user.id,'auth.login',user.id,{device,browser});
     reply.setCookie('unagi_session',raw,{httpOnly:true,sameSite:'strict',secure:config.production,path:'/',maxAge:28800});return {ok:true};
   });
+  app.get('/api/auth/logins',{preHandler:app.admin},async req=>(await db.query(
+    "SELECT created_at,details->>'device' AS device,details->>'browser' AS browser FROM audit WHERE actor=$1 AND action='auth.login' ORDER BY id DESC LIMIT 10",[req.user.id])).rows);
   app.get('/api/auth/me',{preHandler:app.admin},async req=>({id:req.user.id,name:req.user.name,email:req.user.email,role:req.user.role,tenantId:req.user.tenant_id,csrf:req.user.csrf,totpEnabled:false,totpRequired:false}));
   app.post('/api/auth/logout',{preHandler:app.admin},async(req,reply)=>{await db.query('DELETE FROM sessions WHERE token_hash=$1',[hash(req.cookies.unagi_session)]);reply.clearCookie('unagi_session',{path:'/'});return {ok:true};});
   app.post('/api/public/:tenant/auth/call',async req=>{

@@ -43,6 +43,8 @@ test('admin pagination isolates tenants and combines multiple statuses, dates an
  assert.deepEqual(report.byDay,[{label:'2026-12-23',value:4400}]);
  assert.deepEqual(report.byHour,[{label:'12',value:44}]);
  assert.equal(report.products.reduce((sum,i)=>sum+i.quantity,0),report.summary.completed);
+ assert.deepEqual(report.hourlyValue,[{label:'12',value:4400}]);
+ assert.equal((await aggregateReports(db,['a','live','2026-12-23','2026-12-23',null,'another'])).summary.orders,0);
  const empty=await aggregateReports(db,['a','live','2026-12-23','2026-12-23','other']);
  assert.deepEqual(empty.products,[]);assert.deepEqual(empty.byDay,[]);assert.equal(empty.summary.average,0);
  await assert.rejects(()=>adminOrders(db,'a',{page:1,statuses:'bad'},key));

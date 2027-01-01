@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ReactNode, ButtonHTMLAttributes } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
@@ -35,7 +36,20 @@ export interface Brand {
 }
 export interface Branch {
   id: string;
-  data: { name: string; brandId: string; address: string; modes: Record<string, boolean> };
+  data: {
+    name: string;
+    brandId: string;
+    address: string;
+    active?: boolean;
+    acceptingOrders?: boolean;
+    opening?: string;
+    closing?: string;
+    legalEntityId?: string;
+    minimum?: number;
+    pickupMinutes?: number;
+    deliveryFee?: number;
+    modes: Record<string, boolean>;
+  };
 }
 export interface Overview {
   brands: Brand[];
@@ -81,17 +95,14 @@ export function Header({
 }: {
   user: Identity;
   title: string;
-  description: string;
+  description?: string;
   children?: ReactNode;
 }) {
   return (
     <div className="page-head">
       <div>
-        <div className="eyebrow">
-          {user.role === 'platform' ? 'Разработчик / управление платформой' : 'Владелец / мой бизнес'}
-        </div>
         <h1>{title}</h1>
-        <p className="sub">{description}</p>
+        {description && <p className="sub">{description}</p>}
       </div>
       <div className="actions">{children}</div>
     </div>
@@ -168,4 +179,36 @@ export function Table({
       </table>
     </div>
   );
+}
+
+// Only remember display preferences in the current tab, separated by user and business.
+export function useControl<T extends string | number | boolean>(
+  name: string,
+  fallback: T
+): [T, (v: T) => void] {
+  const { store, section } = document.getElementById('content')!.dataset;
+  const key = section + '.' + name;
+  function read() {
+    try {
+      return store ? JSON.parse(sessionStorage.getItem(store) || '{}') : {};
+    } catch {
+      return {};
+    }
+  }
+  const [value, setValue] = useState<T>(() => {
+    const v = read()?.[key];
+    return typeof v === typeof fallback ? v : fallback;
+  });
+  return [
+    value,
+    (v: T) => {
+      setValue(v);
+      if (store)
+        try {
+          sessionStorage.setItem(store, JSON.stringify({ ...read(), [key]: v }));
+        } catch {
+          /* Private browsing. */
+        }
+    },
+  ];
 }

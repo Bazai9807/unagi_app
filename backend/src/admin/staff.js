@@ -10,10 +10,10 @@ export function registerStaff(app, db) {
       return rows(db, 'SELECT * FROM audit WHERE tenant_id=$1 ORDER BY id DESC LIMIT 200', [tenant]);
     return rows(
       db,
-      `SELECT a.id,a.actor,a.action,a.target,a.created_at
+      `SELECT a.id,a.actor,a.action,a.target,a.created_at,u.name AS actor_name,a.details->'changes' AS changes
       FROM audit a JOIN users u ON u.id=a.actor
       WHERE a.tenant_id=$1 AND u.tenant_id=$1 AND (
-        a.action ~ '^(order|theme|brand|branch|paymentMethod|promo|user|auth)[.]'
+        a.action ~ '^(accountDeletion|order|theme|brand|branch|paymentMethod|promo|user|auth)[.]'
         OR a.action IN ('icons.changed','icons.artwork','menu.snapshot','menu.parents.updated','menu.published',
           'menu.cover.renamed','menu.cover.uploaded','menu.cover.removed','menu.video.uploaded','menu.video.removed','customer-auth.update')
         OR ($2::boolean AND a.action IN ('integration.credentials','integration.iiko.read-check'))
@@ -22,7 +22,10 @@ export function registerStaff(app, db) {
     );
   });
   app.get('/api/platform/audit', { preHandler: app.platform }, async () =>
-    rows(db, 'SELECT * FROM audit ORDER BY id DESC LIMIT 200')
+    rows(
+      db,
+      'SELECT a.*,u.name AS actor_name FROM audit a LEFT JOIN users u ON u.id=a.actor ORDER BY a.id DESC LIMIT 200'
+    )
   );
   app.get('/api/admin/:tenant/users', async (req) => {
     const tenant = await app.scope(req, ['owner']);
@@ -61,7 +64,12 @@ export function registerStaff(app, db) {
   });
   app.patch('/api/admin/:tenant/users/:id', async (req) => {
     const tenant = await app.scope(req, ['owner']),
-      b = z.object({ active: z.boolean() }).strict().parse(req.body);
+      b = z
+        .union([
+          z.object({ active: z.boolean() }).strict(),
+          z.object({ role: z.enum(['operator', 'manager', 'analyst']) }).strict(),
+        ])
+        .parse(req.body);
     need(req.params.id !== req.user.id, 400, 'Нельзя отключить свою учётную запись');
     return db.transaction(async (tx) => {
       const target = await one(tx, 'SELECT role FROM users WHERE id=$1 AND tenant_id=$2 FOR UPDATE', [
@@ -74,6 +82,19 @@ export function registerStaff(app, db) {
         403,
         'Учётную запись владельца меняет оператор платформы'
       );
+      if ('role' in b) {
+        need(target.role !== 'owner', 403, 'Нельзя сменить роль владельца');
+        await tx.query('UPDATE users SET role=$3 WHERE id=$1 AND tenant_id=$2', [
+          req.params.id,
+          tenant,
+          b.role,
+        ]);
+        await tx.query('DELETE FROM sessions WHERE user_id=$1', [req.params.id]);
+        await audit(tx, tenant, req.user.id, 'user.role', req.params.id, {
+          changes: { role: [target.role, b.role] },
+        });
+        return { ok: true };
+      }
       await tx.query('UPDATE users SET active=$3 WHERE id=$1 AND tenant_id=$2', [
         req.params.id,
         tenant,

@@ -72,6 +72,18 @@ export function checkCurrentMenu(published,current,items){
 }
 
 export function registerCheckoutCheck(app,db,config){
+  app.post('/api/admin/:tenant/menu-availability',{config:{rateLimit:{max:15,timeWindow:'1 minute'}}},async req=>{
+    const tenant=await app.scope(req,['owner','manager']);
+    const {brandId,branchId,revision,product}=z.object({brandId:id,branchId:id,revision:z.number().int().positive(),product:id}).strict().parse(req.body);
+    const [branch,menu,integration]=await Promise.all([record(db,tenant,'branch',branchId),record(db,tenant,'publishedMenu',brandId),record(db,tenant,'integration','iiko_'+brandId)]);
+    need(branch?.data.active&&branch.data.brandId===brandId&&integration,409,'Нет подключения точки');
+    need(menu?.revision===revision&&menu.data.products.some(p=>p.id===product),409,'Обновите меню');
+    const {organizationId,terminalGroupId}=branch.data;
+    need(organizationId&&terminalGroupId,409,'Не указан терминал точки');
+    const result=await iikoRead('/api/1/stop_lists',{organizationIds:[organizationId],terminalGroupsIds:[terminalGroupId],returnSize:true},unseal(integration.data.secret,config.key));
+    const unavailable=checkStopList(menu,[[product,1]],stopListItems(result,organizationId,terminalGroupId));
+    return {blocked:unavailable.includes(product)};
+  });
   // Limited to restaurant staff until checkout and ordering are ready for customers.
   app.post('/api/admin/:tenant/checkout-check',{config:{rateLimit:{max:15,timeWindow:'1 minute'}}},async req=>{
     const tenant=await app.scope(req,['owner','manager']);

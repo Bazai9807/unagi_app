@@ -6,8 +6,8 @@
   const orderMoney=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',minimumFractionDigits:n%100?2:0}).format(Number(n||0)/100);
   const orderDate=s=>new Date(s).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Moscow'});
   const date=s=>new Date(s).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
-  const labels={sending:'Проверяем отправку',unconfirmed:'Ждёт звонка',rejected:'Ошибка создания',review:'Проверить сумму',delivered:'Доставлен',closed:'Закрыт',new:'Новый',accepted:'Принят',preparing:'Готовится',ready:'Готов',delivering:'Доставляется',completed:'Выполнен',cancelled:'Отменён',transferred:'Перенесён на другую точку',unpaid:'Не оплачен',paid:'Оплачен',refunded:'Возвращён',delivery:'Доставка',pickup:'Самовывоз',dinein:'В зале',pending:'В очереди',sending:'Отправка',sent:'Отправлено',unknown:'Результат неизвестен',owner:'Владелец',manager:'Управляющий',operator:'Оператор',analyst:'Аналитик',platform:'Разработчик',cash:'Наличные',card:'Карта',sbp:'СБП',qr:'QR-код',manual:'Ручное подтверждение'};
-  const label=s=>labels[s]||s;
+  const labels={scheduled:'Предзаказ',dinein:'В зале',sent:'Отправлено',pending:'В очереди',unknown:'Неизвестно',failed:'Ошибка',sending:'Проверяем отправку',unconfirmed:'Ждёт звонка',rejected:'Ошибка создания',review:'Проверить сумму',delivered:'Доставлен',closed:'Закрыт',new:'Новый',accepted:'Принят',preparing:'Готовится',ready:'Готов',delivering:'Доставляется',completed:'Выполнен',cancelled:'Отменён',transferred:'Перенесён на другую точку',unpaid:'Не оплачен',paid:'Оплачен',refunded:'Возвращён',delivery:'Доставка',pickup:'Самовывоз',dinein:'В зале',pending:'В очереди',sending:'Отправка',sent:'Отправлено',unknown:'Результат неизвестен',owner:'Владелец',manager:'Управляющий',operator:'Оператор',analyst:'Аналитик',platform:'Разработчик',cash:'Наличные',card:'Карта',sbp:'СБП',qr:'QR-код',manual:'Ручное подтверждение'};
+  const label=s=>Object.hasOwn(labels,s)?labels[s]:s;
   const portal='business';
   const portalTitle=()=> 'Кабинет бизнеса';
   const technical=(...args)=>['platform','owner'].includes(user.role)?field(...args):'';
@@ -47,9 +47,9 @@
     guestViews=v.guestViews||{};
   }
   function forgetViews(){
-    try{sessionStorage.removeItem(viewKey());}catch{}
+    try{sessionStorage.removeItem(viewKey());sessionStorage.removeItem(viewKey()+'.controls');}catch{}
   }
-  const nav=[['overview','Обзор'],['tenants','Бизнесы'],['invitations','Приглашения'],['orders','Заказы'],['deletionRequests','Удаление аккаунтов'],['brands','Бренды и точки'],['legalEntity','Продавцы'],['catalog','Меню'],['push','Уведомления'],['guests','Гости'],['loyalty','Лояльность'],['appSettings','Настройки'],['appearance','Оформление'],['reports','Аналитика'],['team','Сотрудники'],['billing','Тариф и счета'],['integrations','Интеграции'],['audit','Журнал действий'],['mail','Письма'],['security','Безопасность']];
+  const nav=[['overview','Обзор'],['orders','Заказы'],['reports','Аналитика'],['brands','Бренды и точки'],['legalEntity','Продавцы'],['catalog','Меню'],['guests','Гости'],['segments','Сегментация'],['push','Уведомления'],['loyalty','Лояльность'],['appSettings','Настройки'],['appearance','Оформление'],['team','Сотрудники'],['billing','Тариф и счета'],['integrations','Интеграции'],['audit','Журнал действий'],['security','Безопасность'],['deletionRequests','Удаление аккаунтов'],['tenants','Бизнесы'],['invitations','Приглашения'],['guestSync','Синхронизация'],['mail','Письма']];
   function allowed(key){if(['tenants','mail','invitations','guestSync'].includes(key))return user.role==='platform';if(key==='integrations')return ['platform','owner'].includes(user.role);if(['team','billing','guests','segments'].includes(key))return ['platform','owner'].includes(user.role);if(['reports'].includes(key))return ['platform','owner','manager','analyst'].includes(user.role);if(['appSettings','audit','billing','push','loyalty','appearance','brands','legalEntity','deletionRequests'].includes(key))return ['platform','owner','manager'].includes(user.role);return true;}
   function toast(message){$('#toast').textContent=message;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),4000);}
   async function api(path,options={}){
@@ -68,8 +68,19 @@
     UnagiAdmin.dispose();
     UnagiAdmin.shell($('#app'),{nav:nav.filter(([key])=>allowed(key)),page,user,tenant,tenants,label,portalTitle:portalTitle()});
   }
-  function reportQuery(){return new URLSearchParams({...filters,mode}).toString();}
-  const context=()=>({user,overview,label,date,rub,orderDate,api,toast});
+  function reportQuery(range=filters){return new URLSearchParams({...range,mode}).toString();}
+  function previousRange(){
+    const a=Date.parse(filters.from),b=Date.parse(filters.to);
+    const day=86400000;
+    if(!Number.isFinite(a+b)||b<a||a-(b-a)-day<0)return null;
+    return {...filters,from:new Date(a-(b-a)-day).toISOString().slice(0,10),to:new Date(a-day).toISOString().slice(0,10)};
+  }
+  async function reportPair(){
+    const before=previousRange();
+    const [report,previous]=await Promise.all([api(endpoint('reports?'+reportQuery())),before?api(endpoint('reports?'+reportQuery(before))).catch(()=>null):null]);
+    return {report,previous,filters};
+  }
+  const context=()=>({user,overview,label,date,rub,orderDate,api,toast,tenant});
   async function loadPage(){
     if(!allowed(page))page='overview';
     remember();
@@ -78,7 +89,7 @@
     checkImport();
     const target=$('#content');
     try{
-      if(page==='security')return UnagiAdmin.business(target,{...context(),page});
+      if(page==='security')return UnagiAdmin.business(target,{...context(),page,rows:await api('/auth/logins')});
       const snapshot=await api(endpoint('overview'));
       if(!target.isConnected)return;
       overview=snapshot;
@@ -89,10 +100,15 @@
       };
       switch(page){
         case 'overview':{
-          const [report,orders]=await Promise.all([
-            allowed('reports')?api(endpoint('reports?'+reportQuery())):null,api(endpoint('orders?mode='+mode))
+          const [metrics,register]=await Promise.all([
+            allowed('reports')?reportPair():{report:null,filters},api(endpoint('orders?'+reportQuery()+'&page=1'))
           ]);
-          return UnagiAdmin.dashboard(target,{...ctx,orders,report});
+          if(!target.isConnected)return;
+          const orders=register.orders||register;
+          UnagiAdmin.dashboard(target,{...ctx,orders,...metrics,counts:register.counts,rub:orderMoney});
+          const badge=$('#nav-active');
+          if(badge&&register.counts){badge.hidden=!register.counts.active;badge.textContent=String(register.counts.active);badge.title='В работе по текущим фильтрам'}
+          paintSync();return;
         }
         case 'tenants':{
           const rows=await api('/platform/tenants');
@@ -122,7 +138,7 @@
         case 'loyalty':return business(await api(endpoint('promo')));
         case 'guests':case 'segments':return await guestPage(target,undefined,guestViews[page]);
         case 'appearance':return await appearance(target);
-        case 'reports':return UnagiAdmin.reports(target,{...ctx,report:await api(endpoint('reports?'+reportQuery())),filters});
+        case 'reports':return UnagiAdmin.reports(target,{...ctx,rub:orderMoney,...await reportPair()});
         case 'team':return business(await api(endpoint('users')));
         case 'billing':{
           const [rows,plans]=await Promise.all([api(endpoint('invoices')),api(endpoint('tariff'))]);
@@ -148,9 +164,6 @@
       captureOrderFilters();
       orderPage=1;
       remember();
-    }else if(form?.id==='filters'&&form.checkValidity()){
-      const {from,to}=formData(form);
-      if(from<=to){filters={from,to};remember();}
     }else if(form?.id==='guest-search'&&['number','registered','sort'].includes(e.target.name)){
       guestViews[page]={...guestViews[page],page:1,[e.target.name]:e.target.value};
       remember();
@@ -384,19 +397,19 @@
   async function appearance(target){
     selectedBrand=overview.brands.some(b=>b.id===selectedBrand)?selectedBrand:overview.brands[0]?.id;
     if(!selectedBrand){target.innerHTML=heading('Оформление','Сначала создайте бренд');return;}
-    const theme=await api(endpoint('themes/'+selectedBrand));
+    const [theme,menu]=await Promise.all([api(endpoint('themes/'+selectedBrand)),api('/public/'+encodeURIComponent(tenant)+'/published-menu/'+encodeURIComponent(selectedBrand)).catch(()=>null)]);
     if(!target.isConnected)return;
     themeRecord=theme;
-    UnagiAdmin.theme(target,{...context(),selectedBrand,palettes,theme:theme.data});
+    UnagiAdmin.theme(target,{...context(),selectedBrand,palettes,theme:theme.data,products:menu?.products?.filter(x=>x.image).slice(0,2)||[]});
     paintTheme(theme.data.draft);
   }
-  function paintTheme(d){
+  function paintTheme(d){const compare=$('[data-action=compare-theme]');if(compare){compare.setAttribute('aria-pressed','false');compare.textContent='Показать опубликованную';}
     document.querySelectorAll('.palette-btn').forEach(button=>{
       const colors=palettes[button.dataset.id].colors;
       button.querySelector('span').style.background=colors.primary;
       button.setAttribute('aria-pressed',String(Object.entries(colors).every(([k,v])=>d[k]?.toLowerCase()===v)));
     });
-    const p=$('#phone-preview');if(!p)return;for(const [key,value] of Object.entries(d))if(/^#[0-9a-f]{6}$/i.test(String(value)))p.style.setProperty('--preview-'+(key==='background'?'bg':key.toLowerCase()),value);p.style.setProperty('--preview-radius',Math.min(32,Math.max(0,Number(d.radius)))+'px');const [r,g,b]=d.secondary.slice(1).match(/../g).map(x=>parseInt(x,16));
+    const p=$('#phone-preview');if(!p)return;p.dataset.layout=d.layout||'grid';for(const [key,value] of Object.entries(d))if(/^#[0-9a-f]{6}$/i.test(String(value)))p.style.setProperty('--preview-'+(key==='background'?'bg':key.toLowerCase()),value);p.style.setProperty('--preview-radius',Math.min(32,Math.max(0,Number(d.radius)))+'px');const [r,g,b]=d.secondary.slice(1).match(/../g).map(x=>parseInt(x,16));
     $('#preview-headline').style.color=r*.299+g*.587+b*.114>150?'#191919':'#ffffff';
     $('#preview-headline').textContent=d.headline||'';}
   async function orderDialog(orderId){
@@ -422,7 +435,7 @@
       else if(form.id==='login'){const b=formData(form);if(!b.code)delete b.code;await api('/auth/login',{method:'POST',body:{...b,portal}});await initialize();}
       else if(form.id==='dialog-form'&&modalSubmit)await modalSubmit(form);
       else if(form.id==='order-filters'){captureOrderFilters();orderPage=1;await loadOrderResults();}
-      else if(form.id==='filters'){const b=formData(form);mode=b.mode;filters={from:b.from,to:b.to};await loadPage();}
+      else if(form.id==='filters'){const b=formData(form);if(b.from>b.to)return toast('Дата начала позже даты окончания');mode=b.mode;filters={from:b.from,to:b.to,branch:b.branch||''};await loadPage();}
       else if(form.id==='theme-form'){await saveTheme(form);toast('Черновик сохранён');}
     }catch(error){const block=form.querySelector('.error');if(block){block.textContent=error.message;block.classList.remove('hidden');}else toast(error.message);}finally{if(submit?.isConnected)submit.disabled=false;}
   });
@@ -434,10 +447,13 @@
     paintTheme(themeFields(f));});
   document.addEventListener('keydown',e=>{if(['Enter',' '].includes(e.key)&&e.target.matches('tr[data-action=order],.chart-hit')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}if(e.key==='Escape')close();if(e.key==='Tab'&&$('.dialog')){const inputs=[...$('.dialog').querySelectorAll('button,input,select,textarea')].filter(x=>!x.disabled);if(e.shiftKey&&document.activeElement===inputs[0]){e.preventDefault();inputs.at(-1).focus();}else if(!e.shiftKey&&document.activeElement===inputs.at(-1)){e.preventDefault();inputs[0].focus();}}});
   document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b||b.disabled)return;e.preventDefault();const a=b.dataset.action;try{
-    if(a==='nav'){if(b.dataset.page==='orders'&&reportDrill){orderFilters={};orderStatuses=[];orderPage=1;reportDrill=null;}page=b.dataset.page;await loadPage();}
+    if(a==='switch-business'){tenant=b.dataset.id;restore();page='overview';await loadPage();}
+    else if(a==='period-today'){const now=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'});filters={...filters,from:now,to:now};await loadPage();}
+    else if(a==='nav'){if(b.dataset.page==='orders'&&reportDrill){orderFilters={};orderStatuses=[];orderPage=1;reportDrill=null;}page=b.dataset.page;await loadPage();}
     else if(a==='report-back'){page='reports';await loadPage();}
     else if(a==='report-drill'){
-      const kind=b.dataset.kind,value=b.dataset.value;reportDrill={kind,title:b.dataset.title};orderFilters={from:filters.from,to:filters.to};orderStatuses=[];orderPage=1;
+      const kind=b.dataset.kind,value=b.dataset.value;reportDrill={kind,title:b.dataset.title};orderFilters={from:filters.from,to:filters.to,branch:filters.branch||''};orderStatuses=[];orderPage=1;
+      if(kind==='active')orderStatuses=['new','unconfirmed','accepted','preparing','ready','delivering','sending','review'];
       if(kind==='completed'||kind==='product')orderStatuses=['completed','closed'];
       if(kind==='cancelled')orderStatuses=['cancelled'];
       if(kind==='transferred')orderStatuses=['transferred'];
@@ -450,7 +466,7 @@
     }
     else if(a==='refresh')await loadPage();
     else if(a==='close')close();
-    else if(a==='logout'){await api('/auth/logout',{method:'POST'});forgetViews();close();loginPage();}
+    else if(a==='logout'){if(!confirm('Выйти из кабинета на этом устройстве?'))return;await api('/auth/logout',{method:'POST'});forgetViews();close();loginPage();}
     else if(a==='create'||a==='edit'){branchFormDraft=null;await recordForm(b.dataset.kind,a==='edit'?b.dataset.id:undefined);}
     else if(a==='orders-sort'){
       captureOrderFilters();
@@ -462,7 +478,7 @@
     else if(a==='orders-reset'||a==='orders-view'){
       const preorders=a==='orders-reset'?!!orderFilters.preorders:b.dataset.view==='preorders';
       if(page==='orders'&&a==='orders-view'&&preorders===!!orderFilters.preorders)return;
-      const keep=a==='orders-view'&&page==='orders'&&!reportDrill?orderFilters:{};
+      const keep=page==='overview'&&!preorders?filters:a==='orders-view'&&page==='orders'&&!reportDrill?orderFilters:{};
       page='orders';
       reportDrill=null;
       const {preorders:previous,sort,dateBy,...remaining}=keep;
@@ -471,6 +487,11 @@
     }
     else if(a==='order')await orderDialog(b.dataset.id);
     else if(a==='brand-theme'){selectedBrand=b.dataset.id;page='appearance';await loadPage();}
+    else if(a==='compare-theme'){
+      const published=b.getAttribute('aria-pressed')!=='true';
+      paintTheme(published?themeRecord.data.published:themeFields($('#theme-form')));
+      b.setAttribute('aria-pressed',String(published));b.textContent=published?'Показать черновик':'Показать опубликованную';
+    }
     else if(a==='palette'){
       const f=$('#theme-form');
       for(const [key,value] of Object.entries(palettes[b.dataset.id].colors)){
@@ -503,7 +524,8 @@
         });
     }
     else if(a==='credentials'){const provider=b.dataset.provider,brandId=b.dataset.id;dialog('Доступ · iiko',notice('Ключ не попадёт в приложение','После сохранения секретные значения обратно не показываются.')+`<div class="form-grid">${field('apiLogin','API-ключ ресторана iiko','','password','required autocomplete="off"')+field('appId','appId приложения iiko (для v2)','','text','autocomplete="off"')+field('clientSecret','clientSecret приложения iiko (для v2)','','password','autocomplete="off"')}</div>`,'Сохранить доступ',async f=>{await api(endpoint('integrations'),{method:'POST',body:{provider,brandId,...formData(f)}});close();toast('Доступ сохранён. Проверка интеграции ещё требуется.');await loadPage();});}
-    else if(a==='check-iiko'||a==='menu-preview'){b.disabled=true;const result=await api(endpoint('integrations/'+b.dataset.id+'/'+a),{method:'POST'});dialog('Результат проверки',a==='check-iiko'?table(['Организация','ID'],result.organizations.map(o=>[esc(o.name),esc(o.id)])):`<p class="sub">${esc(result.message)}</p>`+table(['Категория','Позиций'],result.categories.map(c=>[esc(c.name),c.items])));}
+    else if(a==='check-iiko'||a==='menu-preview'){b.disabled=true;const result=await api(endpoint('integrations/'+b.dataset.id+'/'+a),{method:'POST'});if(a==='menu-preview'&&page==='catalog')await loadPage();dialog('Результат проверки',a==='check-iiko'?table(['Организация','ID'],result.organizations.map(o=>[esc(o.name),esc(o.id)])):`<p class="sub">${esc(result.message)}</p>`+table(['Категория','Позиций'],result.categories.map(c=>[esc(c.name),c.items])));}
+    else if(a==='point-payments'){branchFormDraft=null;await branchPayments(b.dataset.branch);}
     else if(a==='branch-payments'){
       branchFormDraft={id:b.dataset.branch,fields:[...document.querySelectorAll('#dialog-form [name]')].map(e=>({name:e.name,value:e.value,checked:e.checked}))};
       await branchPayments(b.dataset.branch);
@@ -534,7 +556,7 @@
       if(!points.length||!dishes.length)throw new Error('Для проверки нужна включённая точка и опубликованное меню.');
       dialog('Проверка меню iiko',notice('Проверка без отправки заказа','Сверяются цена и стоп-лист. Сейчас доступны блюда без добавок. Заказ не создаётся.')+
         select('branchId','Точка',points[0].id,points.map(p=>[p.id,p.data.name]))+
-        select('productId','Блюдо',dishes[0].id,dishes.map(p=>[p.id,p.name]))+
+        select('productId','Блюдо',dishes.find(d=>d.id===b.dataset.product)?.id||dishes[0].id,dishes.map(p=>[p.id,p.name]))+
         field('quantity','Количество','1','number','required min="1" max="30" step="1"'), 'Проверить',async form=>{
           const x=formData(form);
           const result=await api(endpoint('checkout-check'),{method:'POST',body:{brandId,branchId:x.branchId,revision:menu.revision,items:[[x.productId,Number(x.quantity)]]}});
@@ -605,12 +627,20 @@
     else if(a==='remove-video'){await api(endpoint('menu-videos/'+b.dataset.brand+'/'+b.dataset.id),{method:'DELETE'});close();toast('Видео убрано. Карточка снова обычная.');}
     else if(a==='preview-catalog'){
       const brandId=b.dataset.id,r=await api(endpoint('menu-preview/'+brandId));
-      dialog('Предпросмотр меню',notice('Меню готово к публикации',`${r.products.length} вариантов блюд. ${r.categories.length-1} групп. Публикация заменит текущую витрину этого бренда.`)+(r.warnings.length?notice('Замечания',r.warnings.join('; '),true):'')+table(['Блюдо','Цена','Добавки'],r.products.map(p=>[esc(p.name),rub(p.priceMinor),p.modifierGroups.length?'Есть · выбор в карточке блюда':'Нет'])),'Опубликовать',async()=>{await api(endpoint('menu-publish/'+brandId),{method:'POST',body:{snapshotId:r.snapshotId,revision:r.publishedRevision}});close();toast('Меню опубликовано. Перезапустите приложение, чтобы загрузить его.');});
+      dialog('Предпросмотр меню',notice('Меню готово к публикации',`${r.products.length} вариантов блюд. ${r.categories.length-1} групп. Публикация заменит текущую витрину этого бренда.`)+(r.warnings.length?notice('Замечания',r.warnings.join('; '),true):'')+table(['Блюдо','Цена','Добавки'],r.products.map(p=>[esc(p.name),rub(p.priceMinor),p.modifierGroups.length?'Есть · выбор в карточке блюда':'Нет'])),'Опубликовать',async()=>{await api(endpoint('menu-publish/'+brandId),{method:'POST',body:{snapshotId:r.snapshotId,revision:r.publishedRevision}});close();toast('Меню опубликовано. Перезапустите приложение, чтобы загрузить его.');await loadPage();});
     }
     else if(a==='new-invitation')dialog('Пригласить владельца',field('email','Почта владельца','','email','required')+field('days','Срок действия, дней',7,'number','required min="1" max="30"'),'Создать ссылку',async f=>{const b=formData(f);const r=await api('/platform/invitations',{method:'POST',body:{email:b.email,days:Number(b.days)}});await loadPage();dialog('Приглашение создано',notice('Сохраните ссылку','Она даёт право создать кабинет владельца и больше не будет показана.')+field('url','Ссылка для клиента',r.url,'text','readonly'));});
-    else if(a==='revoke-invitation'){await api('/platform/invitations/'+b.dataset.id+'/revoke',{method:'POST'});await loadPage();}
+    else if(a==='revoke-invitation'){if(!confirm('Отозвать приглашение? Ссылка перестанет действовать.'))return;await api('/platform/invitations/'+b.dataset.id+'/revoke',{method:'POST'});await loadPage();}
     else if(a==='new-user')dialog('Новый сотрудник',`<div class="form-grid">${field('name','Имя','','text','required')}${field('email','Почта','','email','required')}${select('role','Роль','operator',(user.role==='platform'?['owner','manager','operator','analyst']:['manager','operator','analyst']).map(k=>[k,label(k)]))}${field('password','Начальный пароль — от 14 символов','','password','required minlength="14" autocomplete="new-password"')}</div>`,'Создать',async f=>{await api(endpoint('users'),{method:'POST',body:formData(f)});close();await loadPage();});
-    else if(a==='user-active'){await api(endpoint('users/'+b.dataset.id),{method:'PATCH',body:{active:b.dataset.active==='true'}});await loadPage();}
+    else if(a==='staff-role'){
+      const id=b.dataset.id;
+      dialog('Изменить роль сотрудника',select('role','Новая роль',b.dataset.role,['operator','manager','analyst'].map(k=>[k,label(k)]))+notice('Сеансы будут завершены','После смены роли сотруднику нужно войти заново.'),'Сменить роль',async form=>{
+        const {role}=formData(form);
+        if(role!==b.dataset.role)await api(endpoint('users/'+encodeURIComponent(id)),{method:'PATCH',body:{role}});
+        close();await loadPage();
+      });
+    }
+    else if(a==='user-active'){if(!confirm(b.dataset.active==='true'?'Включить учётную запись?':'Отключить сотрудника и завершить его сеансы?'))return;await api(endpoint('users/'+b.dataset.id),{method:'PATCH',body:{active:b.dataset.active==='true'}});await loadPage();}
     else if(a==='new-invoice')dialog('Сформировать счёт',field('period','Месяц',new Date().toISOString().slice(0,7),'month','required'),'Сформировать',async f=>{await api(endpoint('invoices'),{method:'POST',body:formData(f)});close();await loadPage();});
     else if(a==='invoice-paid')dialog('Подтверждение оплаты счёта',field('reference','Номер документа / комментарий','','text','required minlength="3"'),'Отметить оплату',async f=>{await api(endpoint('invoices/'+b.dataset.id+'/paid'),{method:'POST',body:formData(f)});close();await loadPage();});
     else if(a==='queue-mail'){const result=await api('/platform/mail/reminders',{method:'POST'});toast('Писем добавлено: '+result.queued);await loadPage();}
@@ -761,31 +791,13 @@
       const list=await api(endpoint('delays'));
       if(!content.isConnected||tenant!==scope)return;
       const alerts=content.querySelector('#order-alerts');
+      const count=content.querySelector('#attention-count');
+      if(count)count.textContent=String(list.length);
       if(alerts){delays=list;UnagiAdmin.orderAlerts(alerts,delays);return;}
-      const old=content.querySelector('[data-delays]');
-      if(!list.length){old?.remove();return;}
-      const box=old||document.createElement('div');
-      if(!old){
-        box.dataset.delays='';box.setAttribute('role','region');box.setAttribute('aria-label','Заказы, требующие внимания');
-        box.addEventListener('wheel',e=>{
-          if(e.ctrlKey||e.deltaX||!e.deltaY||box.scrollWidth<=box.clientWidth)return;
-          const before=box.scrollLeft;
-          box.scrollLeft+=e.deltaY*(e.deltaMode===1?16:1);
-          if(box.scrollLeft!==before)e.preventDefault();
-        },{passive:false});
-        content.prepend(box);
-      }
-      const left=box.scrollLeft,focused=box.contains(document.activeElement)?document.activeElement.dataset.id:null;
-      box.innerHTML=list.map(o=>{
-        const address=o.mode==='delivery'?' · '+esc(o.customer?.address||'Адрес не указан'):'';
-        const minutes=Math.max(1,Math.floor((Date.now()-o.due)/60000));
-        return `<button type="button" class="delay-card" data-action="order" data-id="${esc(o.id)}">
-          <span><strong>№ ${esc(o.number)} · ${esc(o.branch)}</strong><b>${o.attention?'Проверить':'+'+minutes+' мин'}</b></span>
-          <span title="${esc(label(o.mode))}${address}">${o.attention?esc(o.attention):esc(label(o.mode))+address}</span>
-          <span>${esc(o.customer?.name||'Имя не указано')} · ${esc(o.customer?.phone||'Телефон не указан')}</span></button>`;
-      }).join('');
-      box.scrollLeft=left;
-      if(focused)Array.from(box.children).find(el=>el.dataset.id===focused)?.focus({preventScroll:true});
+      const marker=content.parentElement.querySelector('#attention-toggle');
+      if(marker){marker.hidden=!list.length;marker.textContent='Заказы, требующие внимания · '+list.length}
+      const extra=content.parentElement.querySelector('#extra-alerts');
+      if(extra)UnagiAdmin.orderAlerts(extra,list);
     }catch{}
   }
   async function checkImport(){

@@ -26,8 +26,10 @@ export async function syncGuests(db){
     const due=await rows(tx,`SELECT tenant_id FROM guest_sync WHERE last_run IS NULL OR
       last_run+minutes*interval '1 minute'<=now() FOR UPDATE SKIP LOCKED`);
     for(const {tenant_id:t} of due){
-      await tx.query(`WITH fresh AS (UPDATE iiko_guests SET visible=true WHERE tenant_id=$1 AND NOT visible RETURNING 1)
-        UPDATE guest_sync SET last_run=now(),added=(SELECT count(*) FROM fresh) WHERE tenant_id=$1`,[t]);
+      const stats=await one(tx,`WITH fresh AS (UPDATE iiko_guests SET visible=true WHERE tenant_id=$1 AND NOT visible RETURNING 1)
+        UPDATE guest_sync SET last_run=now(),added=(SELECT count(*) FROM fresh) WHERE tenant_id=$1 RETURNING added`,[t]);
+      await tx.query(`INSERT INTO records(tenant_id,kind,id,data) VALUES($1,'guestSyncHistory','recent',jsonb_build_object('log',jsonb_build_array(jsonb_build_object('created_at',now(),'added',$2::int))))
+        ON CONFLICT(tenant_id,kind,id) DO UPDATE SET data=jsonb_build_object('log',((excluded.data->'log')||(records.data->'log'))-10),updated_at=now()`,[t,stats.added]);
     }
   });
 }
@@ -211,7 +213,9 @@ export function registerGuestSegments(app,db,config){
   const settings=base+'/sync/settings';
   app.get(settings,async req=>{
     const t=await app.scope(req,[]);
-    return await one(db,'SELECT minutes,last_run,added FROM guest_sync WHERE tenant_id=$1',[t])||{minutes:15};
+    const state=await one(db,'SELECT minutes,last_run,added FROM guest_sync WHERE tenant_id=$1',[t])||{minutes:15};
+    const log=await one(db,"SELECT data FROM records WHERE tenant_id=$1 AND kind='guestSyncHistory' AND id='recent'",[t]);
+    return {...state,history:log?.data.log||[]};
   });
   app.put(settings,async req=>{
     const t=await app.scope(req,[]),minutes=z.number().int().min(1).max(1440).parse(req.body.minutes);

@@ -1,3 +1,4 @@
+import {audit} from './audit.js';
 import { z } from 'zod';
 import { one, rows } from './db.js';
 import { throttle } from './auth.js';
@@ -23,6 +24,17 @@ export function registerAccountDeletion(app,db,config){
       id(),JSON.stringify({phoneEncrypted:seal(normalized,config.key),phoneHash:keyedHash(normalized,config.key),nameEncrypted:seal(body.name,config.key),commentEncrypted:seal(body.comment,config.key),status:'new',source:'public-form'})
     ]);
     return reply.code(202).send({received:true});
+  });
+  app.patch('/api/admin/:tenant/account-deletion-requests/:id',async req=>{
+    const tenant=await app.scope(req,['owner','manager']);
+    const {status,owner,retention}=z.object({status:z.enum(['review','verified']),owner:z.boolean(),retention:z.boolean()}).strict().parse(req.body);
+    need(status!=='verified'||(owner&&retention),400,'Подтвердите обе проверки');
+    return db.transaction(async tx=>{
+      const result=await one(tx,"UPDATE records SET data=jsonb_set(data,'{status}',to_jsonb($3::text)),revision=revision+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 AND kind='accountDeletionRequest' AND data->>'status'=$4 RETURNING id",[tenant,req.params.id,status,status==='review'?'new':'review']);
+      need(result,409,'Обновите список заявок');
+      await audit(tx,tenant,req.user.id,'accountDeletion.'+status,req.params.id);
+      return {status};
+    });
   });
   app.get('/api/admin/:tenant/account-deletion-requests',async req=>{
     const tenant=await app.scope(req,['owner','manager']);

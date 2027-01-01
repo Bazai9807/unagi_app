@@ -156,7 +156,25 @@ export function registerResources(app, db, config, writeRoles) {
           for (const key of technicalFields[kind] || []) b.data[key] = existing.data[key];
         const result = await update(tx, tenant, kind, req.params.id, b.data, b.revision);
         need(result, 409, 'Данные изменились. Обновите страницу.');
-        await audit(tx, tenant, req.user.id, kind + '.updated', req.params.id, { revision: result.revision });
+        const changes = Object.fromEntries(
+          [
+            'name',
+            'active',
+            'acceptingOrders',
+            'opening',
+            'closing',
+            'bonusLimit',
+            'bonusLimitType',
+            'pickupMinutes',
+            'enabled',
+          ]
+            .filter((key) => existing.data[key] !== b.data[key])
+            .map((key) => [key, [existing.data[key] ?? null, b.data[key] ?? null]])
+        );
+        await audit(tx, tenant, req.user.id, kind + '.updated', req.params.id, {
+          revision: result.revision,
+          changes,
+        });
         return visibleRecord(req, kind, result);
       });
     });
