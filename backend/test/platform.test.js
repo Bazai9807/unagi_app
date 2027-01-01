@@ -508,7 +508,15 @@ test('published catalog cart HTTP API validates quantities, scope and revision',
   assert.equal((await app.inject({url:url+'revision=1&items=broken'})).statusCode,400);
 });
 
-test('paid restaurant cancellation requires manual review, isolated to its business until refunded',async()=>{
+test('paid restaurant cancellation requires manual review, isolated to its business until refunded',async t=>{
+  // The other portal tests exhaust the shared instance's per-minute request window.
+  const instance=await createApp(config,db);
+  t.after(()=>instance.close());
+  const readOrder=async (headers,url,status=200)=>{
+    const response=await instance.inject({headers,url});
+    assert.equal(response.statusCode,status,url);
+    return response.json();
+  };
   const uid=id(),oid=id(),phone='+70000000021';
   await db.query("INSERT INTO customers(id,tenant_id,phone_hash,phone_encrypted) VALUES($1,'unagi',$2,$3)",
     [uid,uid,seal(phone,config.key)]);
@@ -521,9 +529,9 @@ test('paid restaurant cancellation requires manual review, isolated to its busin
   const details='/api/admin/unagi/orders/'+oid;
   const list='/api/admin/unagi/delays';
   for(const headers of [owner,platform]){
-    const warning=(await req(headers,'GET',list)).json().find(o=>o.id===oid);
+    const warning=(await readOrder(headers,list)).find(o=>o.id===oid);
     assert.equal(warning.attention,'Проверить возврат оплаты');
-    const order=(await req(headers,'GET',details)).json();
+    const order=await readOrder(headers,details);
     assert.equal(order.paymentReview.kind,'manual');
     assert.equal(order.total,12300);
     assert.equal(order.data.cancellationReason,'По просьбе клиента');
@@ -531,13 +539,13 @@ test('paid restaurant cancellation requires manual review, isolated to its busin
     assert.equal(order.provider_id,undefined);
     assert.equal(order.bank_status,undefined);
   }
-  for(const path of [details,list])assert.equal((await req(other,'GET',path)).statusCode,403);
-  const action=await req(owner,'POST',details+'/action',{action:'refund',reason:'Test',revision:1});
+  for(const path of [details,list])await readOrder(other,path,403);
+  const action=await instance.inject({headers:owner,method:'POST',url:details+'/action',payload:{action:'refund',reason:'Test',revision:1}});
   assert.equal(action.statusCode,409);
   await db.query(`UPDATE orders SET data=data||'{"cancellationReason":"Перенос на другую точку"}' WHERE id=$1`,[oid]);
-  assert.equal((await req(owner,'GET',details)).json().paymentReview.kind,'transfer');
+  assert.equal((await readOrder(owner,details)).paymentReview.kind,'transfer');
   await db.query("UPDATE orders SET payment_status='refunded' WHERE id=$1",[oid]);
   await db.query("UPDATE bank_checkout SET status='refunded' WHERE id=$1",[oid]);
-  assert.equal((await req(owner,'GET',list)).json().some(o=>o.id===oid),false);
-  assert.equal((await req(owner,'GET',details)).json().paymentReview,null);
+  assert.equal((await readOrder(owner,list)).some(o=>o.id===oid),false);
+  assert.equal((await readOrder(owner,details)).paymentReview,null);
 });
