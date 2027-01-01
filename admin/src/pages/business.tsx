@@ -1,3 +1,4 @@
+import { confirmAction } from '../confirm';
 import { useState } from 'react';
 import { Gift, Store, Landmark, Utensils, ShieldCheck, Monitor, Mail, ClipboardList } from 'lucide-react';
 import { Directory, Pair, Portrait } from './directory';
@@ -43,7 +44,9 @@ function Review({ id, status, api, tenant }: { id: string; status: string; api: 
     const next = step === 'new' ? 'review' : 'verified';
     if (
       next === 'verified' &&
-      (!owner || !retention || !confirm('Подтвердить завершение проверки? Данные останутся на месте.'))
+      (!owner ||
+        !retention ||
+        !(await confirmAction('Завершить проверку?', 'Данные останутся на месте.', 'Завершить')))
     )
       return;
     wait(true);
@@ -55,7 +58,7 @@ function Review({ id, status, api, tenant }: { id: string; status: string; api: 
       set(next);
       location.reload();
     } catch (e) {
-      alert(e instanceof Error ? e.message : 'Ошибка сохранения');
+      await confirmAction('Не удалось сохранить', e instanceof Error ? e.message : 'Ошибка сохранения');
       wait(false);
     }
   }

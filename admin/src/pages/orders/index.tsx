@@ -731,10 +731,15 @@ function Details({
     ['Получение', pickup ? 'Самовывоз' : o.customer?.address || 'Адрес не указан'],
     ['Создан · МСК', orderDate(o.created_at)],
     [pickup ? 'Самовывоз · МСК' : 'Доставка · МСК', o.data.promisedAt ? orderDate(o.data.promisedAt) : '—'],
-    ['Статус', label(o.status)],
   ];
   return (
     <>
+      <div className="order-summary">
+        <span className={'order-state state-' + o.status}>{stateName(o.status, label)}</span>
+        <strong>
+          Итого <Amount order={o} rub={rub} />
+        </strong>
+      </div>
       <div className="detail-grid">
         {fields.map(([key, value]) => (
           <div key={key}>
@@ -748,12 +753,10 @@ function Details({
             {o.data.cancellationReason}
           </div>
         )}
-        {review && (
-          <div>
-            <span>Оплата</span>
-            {label(o.payment_status)} · {rub(o.total)}
-          </div>
-        )}
+        <div>
+          <span>Оплата</span>
+          {label(o.payment_status)}
+        </div>
       </div>
       {review && (
         <div className="notice warning">
@@ -783,6 +786,13 @@ function Details({
             </tr>
           </thead>
           <tbody>
+            {!o.data.lines.length && (
+              <tr>
+                <td colSpan={3} className="dim">
+                  Состав заказа не передан
+                </td>
+              </tr>
+            )}
             {o.data.lines.map((l, i) => (
               <tr key={i}>
                 <td>{l.name}</td>
@@ -793,11 +803,7 @@ function Details({
           </tbody>
         </table>
       </div>
-      <div className="section-space">
-        <strong>
-          Итого: <Amount order={o} rub={rub} />
-        </strong>
-      </div>
+      {!!o.events.length && <h3>История заказа</h3>}
       <div className="timeline">
         {o.events.map((event, i) => (
           <div className="timeline-item" key={i}>

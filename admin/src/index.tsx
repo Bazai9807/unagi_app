@@ -1,3 +1,4 @@
+export { confirmAction } from './confirm';
 import type { ComponentType, ComponentProps } from 'react';
 import { render, type Identity } from './ui';
 import { Business } from './pages/business';

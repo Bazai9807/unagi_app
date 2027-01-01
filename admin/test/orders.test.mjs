@@ -13,7 +13,18 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:1218,height:909}});
   page.setDefaultTimeout(5000);
-  const errors=[],queries=[],segments=[];
+  const errors=[],queries=[],segments=[],updates=[];
+  async function shot(key){
+    if(process.env.UNAGI_UI_PREVIEWS&&role==='platform'){
+      await page.screenshot({path:process.env.UNAGI_UI_PREVIEWS+'/'+key+'.png',animations:'disabled'});
+    }
+  }
+  async function checkWindow(){
+    const body=page.locator('#modal .dialog-body');
+    assert.ok(await body.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    const footer=await page.locator('#modal .dialog-footer').boundingBox();
+    assert.ok(footer.y+footer.height<=page.viewportSize().height);
+  }
   page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url()),path=url.pathname;
@@ -46,6 +57,11 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     if(path.endsWith('/push'))json={hours:Number(url.searchParams.get('hours')||24),jobs:[{kind:'marketing',id:'promo',purchases,indirect,title:'Тестовая рассылка',segment:'VIP',guests:2,total:3,received:2,reached:1,sent:3,clicked:1,opened:1,failed:0,skipped:0,expanded:true,due:'2027-01-01T10:00:00Z'}],enabled:true,segments,kind:url.searchParams.get('kind')||'marketing',summary:{purchases,indirect,jobs:1,opened:1,received:2,sent:3,failed:0}};
     if(path.endsWith('/push/preview'))json=request.postDataJSON().definition?.rules[0]?.value===500?{matched:4,guests:0,devices:0}:{matched:8,guests:1,devices:2};
     if(path.endsWith('/order-import-status'))json=[{synced:'2027-01-01T10:00:00Z',warning:false}];
+    if(path.endsWith('/branch'))json=[{id:'point',revision:3,data:{name:'Точка',brandId:'brand',modes:{}}}];
+    if(path.endsWith('/branch/point')&&request.method()==='PUT'){
+      updates.push(request.postDataJSON());
+      if(updates.length===1)return route.fulfill({status:400,json:{message:'Проверьте название'}});
+    }
     if(path.endsWith('/delays'))json=[{id:order.id,number:14,branch:'Точка',attention:'Проверить возврат оплаты'}];
     if(path.endsWith('/orders/sample'))json={...order,payment_status:'paid',total:12345,
       paymentReview:{kind:'manual',title:'Проверить возврат оплаты'},data:{...order.data,cancellationReason:'По просьбе клиента'}};
@@ -69,6 +85,8 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
   assert.match(await page.locator('#modal .dialog').innerText(),/По просьбе клиента/);
   assert.match(await page.locator('#modal .dialog').innerText(),/вручную/);
   assert.equal(await page.locator('#modal button[type=submit]').count(),0);
+  await checkWindow();
+  await shot('order-form');
   await page.keyboard.press('Escape');
   await page.locator('#modal .dialog').waitFor({state:'hidden'});
   assert.match(await row.innerText(),/До скидок/);
@@ -141,6 +159,52 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     }
     if(process.env.UNAGI_UI_PREVIEWS&&role==='platform')await page.screenshot({path:process.env.UNAGI_UI_PREVIEWS+'/'+key+'.png'});
 
+    if(key==='brands'){
+      const form=page.locator('#dialog-form'),name=form.locator('input[name=name]');
+      const create=page.locator('[data-action=create][data-kind=branch]');
+      await create.click();
+      await name.fill('Новая точка');
+      assert.equal(await form.locator('input,select').count(),20);
+      for(const width of [1218,390]){
+        await page.setViewportSize({width,height:820});
+        await form.locator('[name=priceCategoryId]').scrollIntoViewIfNeeded();
+        await checkWindow();
+        await form.locator('.dialog-body').evaluate(el=>el.scrollTop=0);
+        await shot('point-'+width);
+      }
+      await page.keyboard.press('Escape');
+      await page.locator('.decision').waitFor();
+      await shot('discard');
+      await page.keyboard.press('Escape');
+      await page.locator('.decision').waitFor({state:'hidden'});
+      assert.equal(await name.inputValue(),'Новая точка');
+      await form.locator('.dialog-footer [data-action=close]').click();
+      await page.locator('.decision .destructive').click();
+      await form.waitFor({state:'hidden'});
+      await page.setViewportSize({width:1218,height:909});
+      assert.ok(await create.evaluate(el=>document.activeElement===el));
+      await page.locator('[data-action=edit][data-kind=branch]').click();
+      await name.fill('Черновик');
+      await form.locator('[data-action=branch-payments]').click();
+      await form.locator('[data-action=branch-payment-create]').click();
+      await form.locator('[name=instructions]').waitFor();
+      await shot('payment');
+      await page.keyboard.press('Escape');
+      await form.locator('[data-action=branch-payment-back]').waitFor();
+      await page.keyboard.press('Escape');
+      await form.locator('[name=opening]').waitFor();
+      assert.equal(await name.inputValue(),'Черновик');
+      await name.press('Enter');
+      await page.locator('#dialog-error').getByText('Проверьте название').waitFor();
+      await shot('form-error');
+      await name.fill('Север');
+      await form.locator('[type=submit]').click();
+      await form.waitFor({state:'hidden'});
+      assert.equal(updates.length,2);
+      assert.equal(updates[1].data.minimum,70000);
+      assert.equal(updates[1].data.name,'Север');
+      assert.equal(updates[1].revision,3);
+    }
     if(key==='catalog'){
       await page.getByRole('button',{name:'Показать изменения'}).click();
       assert.match(await page.locator('#record-info').innerText(),/450/);
@@ -177,8 +241,14 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
       await page.locator('#pushForm [name=title]').fill('Первый заказ');
       await page.locator('#pushForm [name=body]').fill('Сообщение для сегмента');
       const inline=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/push'));
-      page.once('dialog',d=>d.accept());
       await page.locator('#pushForm [type=submit]').click();
+      await page.locator('dialog.decision .primary').waitFor();
+      await shot('push-confirm');
+      await page.keyboard.press('Escape');
+      await page.locator('dialog.decision').waitFor({state:'hidden'});
+      assert.equal(await page.locator('#pushForm [name=title]').inputValue(),'Первый заказ');
+      await page.locator('#pushForm [type=submit]').click();
+      await page.locator('dialog.decision .primary').click();
       const request=(await inline).postDataJSON();
       assert.equal(request.audience,'segment');
       assert.deepEqual(request.definition,{match:'any',rules:[{field:'orders',op:'eq',value:0},{field:'branch',value:'point'}]});
@@ -191,8 +261,10 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
       await page.locator('.push-picture').waitFor();
       const check=page.waitForRequest('**/push/preview');
       const sent=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/push'));
-      page.once('dialog',d=>d.accept());
       await page.locator('#pushForm [type=submit]').click();
+      await page.locator('dialog.decision img').waitFor();
+      await shot('push-image');
+      await page.locator('dialog.decision .primary').click();
       assert.equal((await check).postDataJSON().revision,1);
       const message=(await sent).postDataJSON();
       assert.equal(message.segmentId,'seg-2');assert.equal(message.audience,'segment');

@@ -1,3 +1,4 @@
+import { confirmAction } from '../confirm';
 import { PushOrders, type Sales } from './push-orders';
 import {
   fingerprint,
@@ -269,25 +270,44 @@ export function Push({
         body: payload,
       });
       if (!form.isConnected) return;
-      if (!counts.devices) return alert('У этой аудитории нет устройств с подпиской на акции.');
+      if (!counts.devices)
+        return await confirmAction(
+          'Рассылка недоступна',
+          'У этой аудитории нет устройств с подпиской на акции.'
+        );
+      const summary = document.createElement('div');
+      summary.className = 'dispatch-review';
+      const card = document.createElement('section');
+      const subject = document.createElement('strong');
+      subject.textContent = b.title;
+      const copy = document.createElement('p');
+      copy.textContent = b.body;
+      card.append(subject, copy);
+      if (image) {
+        const picture = document.createElement('img');
+        picture.src = image;
+        picture.alt = 'Фото для рассылки';
+        card.append(picture);
+      }
+      summary.append(card);
+      function row(label: string, value: string) {
+        const line = document.createElement('div');
+        const key = document.createElement('span');
+        key.textContent = label;
+        line.append(key, value);
+        summary.append(line);
+      }
+      row('Аудитория', custom ? name.trim() || 'По условиям' : saved?.name || audiences[audience]);
+      if (selected.definition)
+        row(
+          match === 'all' ? 'Все условия' : 'Любое условие',
+          selected.definition.rules.map((r) => describe(r, overview)).join('\n')
+        );
+      row('Охват', 'Гостей · ' + counts.guests + '   /   Устройств · ' + counts.devices);
+      row('Отправка', b.due ? new Date(b.due).toLocaleString('ru') : 'Сейчас');
       if (
-        !confirm(
-          [
-            b.title,
-            b.body,
-            image ? 'С изображением' : 'Без изображения',
-            'Получатели · ' + (custom ? name.trim() || 'По условиям' : saved?.name || audiences[audience]),
-            ...(selected.definition
-              ? [
-                  match === 'all' ? 'Все условия' : 'Любое условие',
-                  ...selected.definition.rules.map((r) => describe(r, overview)),
-                ]
-              : []),
-            'Сейчас гостей · ' + counts.guests + ' / устройств · ' + counts.devices,
-            b.due ? 'Отправить ' + new Date(b.due).toLocaleString('ru') : 'Отправить сейчас',
-            'Подтвердить рассылку?',
-          ].join('\n')
-        )
+        !(await confirmAction('Проверка рассылки', summary, b.due ? 'Запланировать' : 'Отправить сейчас')) ||
+        !form.isConnected
       )
         return;
       await api(path, { method: 'POST', body: { ...payload, ...(image ? { image } : {}) } });
@@ -298,13 +318,21 @@ export function Push({
       toast('Рассылка добавлена в очередь');
       await refresh('marketing', 1);
     } catch (e) {
-      alert(failureText(e));
+      await confirmAction('Ошибка рассылки', failureText(e));
     } finally {
       wait(false);
     }
   }
   async function cancel(id: string) {
-    if (!confirm('Остановить оставшиеся отправки?')) return;
+    if (
+      !(await confirmAction(
+        'Остановить рассылку?',
+        'Оставшиеся уведомления не будут отправлены.',
+        'Остановить',
+        true
+      ))
+    )
+      return;
     wait(true);
     try {
       await api(path + '/' + id + '/cancel', { method: 'POST', body: {} });

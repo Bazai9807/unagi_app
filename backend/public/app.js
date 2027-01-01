@@ -330,8 +330,66 @@
       finally{load.disabled=false;}
     };
   }
-  function dialog(title,body,submitText=null,submit=null){UnagiAdmin.disposeDialog();modalSubmit=submit;$('#modal').innerHTML=`<div class="modal-backdrop"><section class="dialog" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="dialog-head"><h2>${esc(title)}</h2><button class="btn ghost" data-action="close" aria-label="Закрыть">✕</button></div><form id="dialog-form"><div class="dialog-body"><div id="dialog-error" class="error hidden"></div>${body}</div><div class="dialog-footer">${button('Закрыть','close')}${submitText?`<button class="btn primary" type="submit">${submitText}</button>`:''}</div></form></section></div>`;$('.dialog input, .dialog select, .dialog button')?.focus();}
-  function close(){UnagiAdmin.disposeDialog();modalSubmit=null;$('#modal').innerHTML='';}
+  function dialog(title,body,submitText=null,submit=null){
+    close();
+    modalSubmit=submit;
+    const nav=$('.nav-link.active');
+    const section=[...(nav?.childNodes||[])].find(n=>n.nodeType===Node.TEXT_NODE)?.textContent;
+    $('#modal').innerHTML=`<dialog class="dialog" aria-labelledby="dialog-title">
+      <div class="dialog-head">
+        <div class="dialog-icon"></div>
+        <div><small>${esc(section||'UNAGI')}</small><h2 id="dialog-title">${esc(title)}</h2></div>
+        <button type="button" class="dialog-close" data-action="close" aria-label="Закрыть"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"/></svg></button>
+      </div>
+      <form id="dialog-form">
+        <div class="dialog-body">${body}</div>
+        <div id="dialog-error" role="alert" class="error hidden"></div>
+        <div class="dialog-footer">
+          <button type="button" class="btn" data-action="close">${submitText?'Отмена':'Закрыть'}</button>
+          ${submitText?`<button class="btn ${/^(Удалить|Отключить)/.test(submitText)?'destructive':'primary'}" type="submit">${esc(submitText)}</button>`:''}
+        </div>
+      </form>
+    </dialog>`;
+    const win=$('#modal dialog'),form=$('#dialog-form');
+    const icon=nav?.querySelector('svg')||nav?.closest('details')?.querySelector('summary svg');
+    if(icon)win.querySelector('.dialog-icon').append(icon.cloneNode(true));
+    form.querySelectorAll('button:not([type])').forEach(b=>b.type='button');
+    win.oncancel=e=>{e.preventDefault();requestClose();};
+    win.showModal();
+    // Some editors populate their dynamic controls just after opening.
+    queueMicrotask(()=>{
+      if(!win.open)return;
+      const snapshot=()=>JSON.stringify([...form.querySelectorAll('input,textarea,select')].map(el=>
+        [el.name,el.type,el.value,el.checked,el.files?.[0]?.lastModified]));
+      const initial=snapshot();
+      form.changed=()=>form.restoredChanges||snapshot()!==initial;
+      if(matchMedia('(pointer: fine)').matches){
+        form.querySelector('input:not([type=hidden],[type=checkbox],[type=file],[disabled]),textarea,select')?.focus({preventScroll:true});
+      }
+    });
+    return form;
+  }
+  async function requestClose(){
+    const form=$('#dialog-form');
+    if(!form||form.hasAttribute('aria-busy'))return;
+    if(modalSubmit&&form.changed?.()&&!await UnagiAdmin.confirmAction(
+        'Закрыть без сохранения?','Внесённые изменения будут потеряны.','Не сохранять',true,'Вернуться к форме'))return;
+    if(!form.isConnected)return;
+    if(!form.goBack)return close();
+    try{await form.goBack();}catch(error){dialogError(error.message);}
+  }
+  function dialogError(message){
+    const block=$('#dialog-error');
+    if(!block)return toast(message);
+    block.textContent=message;
+    block.classList.remove('hidden');
+  }
+  function close(){
+    UnagiAdmin.disposeDialog();
+    modalSubmit=null;
+    $('#modal dialog')?.close();
+    $('#modal').replaceChildren();
+  }
   const field=(key,title,value='',type='text',extra='')=>`<label class="field"><span>${esc(title)}</span><input name="${key}" type="${type}" value="${esc(value)}" ${extra}></label>`;
   const select=(key,title,value,options)=>`<label class="field"><span>${esc(title)}</span><select name="${key}">${options.map(([v,n])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`;
   const check=(key,title,value)=>`<label class="field check"><input name="${key}" type="checkbox" ${value?'checked':''}><span>${esc(title)}</span></label>`;
@@ -345,11 +403,45 @@
     const settings=methods.map(m=>[esc(m.data.name),esc(label(m.data.type)),pill(m.data.enabled?'Включён':'Выключен',m.data.enabled?'':'warn'),
       button('Изменить','branch-payment-edit',`data-branch="${esc(branchId)}" data-method="${esc(m.id)}"`)+
       (['owner','platform'].includes(user.role)?button('Сопоставить с iiko','payment-point',`data-branch="${esc(branchId)}" data-method="${esc(m.id)}"`):'')]);
-    dialog('Способы оплаты · '+branch.data.name,notice('Настройки точки','Название и тип общие для бренда. Сопоставление с iiko и доступность задаются отдельно для каждой точки.')+
+    const list=dialog('Способы оплаты · '+branch.data.name,notice('Настройки точки','Название и тип общие для бренда. Сопоставление с iiko и доступность задаются отдельно для каждой точки.')+
       (methods.length?table(['Название','Тип','Статус',''],settings):notice('Нет способов оплаты','Добавьте первый способ.'))+
       '<div class="actions">'+button('+ Способ оплаты','branch-payment-create',`data-branch="${esc(branchId)}"`,true)+
       (allowed('integrations')?button('Настроить Т-Банк','credentials',`data-provider="tbank" data-id="${esc(branch.data.brandId)}"`):'')+
       button('Назад к точке','branch-payment-back',`data-branch="${esc(branchId)}"`)+'</div>');
+    list.dataset.branch=branchId;
+    if(branchFormDraft)list.goBack=()=>recordForm('branch',branchId);
+  }
+  function recordFields(kind,html){
+    const groups={
+      branch:[
+        ['О точке','name brandId address contactPhone'],
+        ['График и приём заказов','opening closing active acceptingOrders'],
+        ['Способы получения','delivery pickup scheduled dinein'],
+        ['Время и стоимость','pickupMinutes minimum deliveryFee freeDelivery'],
+        ['Продавец и iiko','legalEntityId organizationId terminalGroupId priceCategoryId'],
+      ],
+      brand:[
+        ['О бренде','name description active'],
+        ['Подключение к iiko','menuId organizationId priceCategoryId initialConfirmation'],
+        ['Бонусы','bonusLimitType bonusLimit'],
+      ],
+      tariff:[['Условия','type effectiveFrom'],['Стоимость','monthly commission implementation includeDelivery']],
+    }[kind];
+    const grid=content=>'<div class="form-grid">'+content+'</div>';
+    if(!groups)return grid(html);
+    const template=document.createElement('template');
+    template.innerHTML=html;
+    const sections=groups.map(([title,keys])=>{
+      const controls=keys.split(' ').map(key=>{
+        const el=template.content.querySelector('[name="'+key+'"]')?.closest('.field');
+        if(!el)return '';
+        el.remove();
+        return el.outerHTML;
+      }).join('');
+      return controls?'<section class="form-section"><h3>'+title+'</h3>'+grid(controls)+'</section>':'';
+    });
+    if(template.content.children.length)sections.push(grid(template.innerHTML));
+    return sections.join('');
   }
   async function recordForm(kind,recordId,branchContext){
     const records=await api(endpoint(kind)),r=records.find(r=>r.id===recordId),d=r?.data||{};let fields='';
@@ -362,17 +454,22 @@
     if(kind==='paymentMethod')fields=name()+(branchContext?`<input type="hidden" name="brandId" value="${esc(overview.branches.find(b=>b.id===branchContext)?.data.brandId||'')}">`:select('brandId','Бренд',d.brandId||overview.brands[0]?.id,brandOptions()))+select('type','Тип',d.type||'cash',['cash','card','sbp','qr','manual'].map(k=>[k,label(k)]))+field('instructions','Инструкция покупателю',d.instructions||'')+check('enabled','Способ включён для бренда',d.enabled??true);
     if(kind==='promo')fields=name()+select('brandId','Бренд',d.brandId||overview.brands[0]?.id,brandOptions())+field('code','Код',d.code||'','text','required maxlength="50"')+technical('iikoActionId','ID акции iikoCard',d.iikoActionId||'')+field('description','Описание',d.description||'')+check('active','Включён',d.active??true);
     if(kind==='tariff')fields=select('type','Модель оплаты','subscription',[['subscription','Ежемесячная подписка'],['commission','Процент с заказов']])+field('effectiveFrom','Действует с первого числа месяца',new Date().toISOString().slice(0,7)+'-01','date','required')+field('monthly','Подписка в месяц, ₽',0,'number','min="0" step="0.01" required')+field('commission','Процент с заказов',0,'number','min="0" max="100" step="0.01" required')+field('implementation','Стоимость внедрения, ₽',20000,'number','min="0" step="0.01" required')+check('includeDelivery','Включать доставку в базу процента',false);
-    dialog((r?'Изменить: ':'Добавить: ')+({legalEntity:'продавец',brand:'бренд',branch:'точка',paymentMethod:'способ оплаты',promo:'промокод',tariff:'тариф'}[kind]),`<div class="form-grid">${fields}</div>`, 'Сохранить',async form=>{
+    const names={legalEntity:'продавца',brand:'бренд',branch:'точку',paymentMethod:'способ оплаты',promo:'промокод',tariff:'тариф'};
+    const draft=kind==='branch'&&branchFormDraft?.id===recordId?branchFormDraft:null;
+    const editor=dialog((r?'Изменить ':'Добавить ')+names[kind],recordFields(kind,fields),'Сохранить',async form=>{
       const x=formData(form);let data={...d,...x};
       if(kind==='brand'){data.active=!!x.active;data.bonusLimit=Number(x.bonusLimit);}
       if(kind==='branch'){data.pickupMinutes=Number(x.pickupMinutes);data.contactPhone=x.contactPhone.trim().replace(/[ ()-]/g,'').replace(/^[78](?=\d{10}$)/,'+7');data.modes=Object.fromEntries(['delivery','pickup','scheduled','dinein'].map(k=>[k,!!x[k]]));for(const k of ['delivery','pickup','scheduled','dinein'])delete data[k];for(const k of ['minimum','deliveryFee','freeDelivery'])data[k]=Math.round(Number(x[k])*100);data.active=!!x.active;data.acceptingOrders=!!x.acceptingOrders;}
       if(kind==='paymentMethod')data.enabled=!!x.enabled;
       if(kind==='promo'||kind==='legalEntity')data.active=!!x.active;
       if(kind==='tariff'){data.monthly=Math.round(Number(x.monthly)*100);data.implementation=Math.round(Number(x.implementation)*100);data.commissionBps=Math.round(Number(x.commission)*100);delete data.commission;data.includeDelivery=!!x.includeDelivery;}
-      await api(endpoint(kind+(r?'/'+r.id:'')),{method:r?'PUT':'POST',body:r?{revision:r.revision,data}:data});close();toast('Настройки сохранены');if(branchContext)await branchPayments(branchContext);else {branchFormDraft=null;await loadPage();}
+      await api(endpoint(kind+(r?'/'+r.id:'')),{method:r?'PUT':'POST',body:r?{revision:draft?.revision??r.revision,data}:data});close();toast('Настройки сохранены');if(branchContext)await branchPayments(branchContext);else {branchFormDraft=null;await loadPage();}
     });
-    if(kind==='branch'&&branchFormDraft?.id===recordId){
-      for(const saved of branchFormDraft.fields){const input=document.querySelector(`#dialog-form [name="${saved.name}"]`);if(input){if(input.type==='checkbox')input.checked=saved.checked;else input.value=saved.value;}}
+    if(branchContext)editor.goBack=()=>branchPayments(branchContext);
+    if(kind==='branch'&&r)editor.pointRevision=draft?.revision??r.revision;
+    if(draft){
+      editor.restoredChanges=draft.changed;
+      for(const saved of draft.fields){const input=document.querySelector(`#dialog-form [name="${saved.name}"]`);if(input){if(input.type==='checkbox')input.checked=saved.checked;else input.value=saved.value;}}
     }
   }
   let selectedBrand='';
@@ -434,11 +531,20 @@
     try{
       if(form.id==='accept-invitation'){const result=await api('/auth/invitations/accept',{method:'POST',body:{...formData(form),token:invitationToken}});invitationToken=null;user=null;loginPage();$('#login [name=email]').value=result.email;toast('Кабинет создан. Войдите с вашим паролем.');}
       else if(form.id==='login'){const b=formData(form);if(!b.code)delete b.code;await api('/auth/login',{method:'POST',body:{...b,portal}});await initialize();}
-      else if(form.id==='dialog-form'&&modalSubmit)await modalSubmit(form);
+      else if(form.id==='dialog-form'&&modalSubmit){
+        form.setAttribute('aria-busy','true');
+        form.querySelector('.dialog-body').inert=true;
+        $('#dialog-error').classList.add('hidden');
+        try{await modalSubmit(form);}
+        finally{
+          form.removeAttribute('aria-busy');
+          form.querySelector('.dialog-body').inert=false;
+        }
+      }
       else if(form.id==='order-filters'){captureOrderFilters();orderPage=1;await loadOrderResults();}
       else if(form.id==='filters'){const b=formData(form);if(b.from>b.to)return toast('Дата начала позже даты окончания');mode=b.mode;filters={from:b.from,to:b.to,branch:b.branch||''};await loadPage();}
       else if(form.id==='theme-form'){await saveTheme(form);toast('Черновик сохранён');}
-    }catch(error){const block=form.querySelector('.error');if(block){block.textContent=error.message;block.classList.remove('hidden');}else toast(error.message);}finally{if(submit?.isConnected)submit.disabled=false;}
+    }catch(error){const block=form.querySelector('#dialog-error,.error');if(block){block.textContent=error.message;block.classList.remove('hidden');}else toast(error.message);}finally{if(submit?.isConnected)submit.disabled=false;}
   });
   document.addEventListener('change',async e=>{try{if(e.target.id==='tenant-select'){tenant=e.target.value;restore();await loadPage();}if(e.target.id==='orders-mode'){mode=e.target.value;await loadPage();}if(e.target.id==='theme-brand'){selectedBrand=e.target.value;await loadPage();}}catch(error){toast(error.message);}});
   document.addEventListener('input',e=>{const f=e.target.closest('#theme-form');if(!f)return;
@@ -446,7 +552,7 @@
     if(input.dataset.hex&&input.validity.valid)f.elements[input.dataset.hex].value=input.value;
     if(input.type==='color')input.nextElementSibling.value=input.value;
     paintTheme(themeFields(f));});
-  document.addEventListener('keydown',e=>{if(['Enter',' '].includes(e.key)&&e.target.matches('tr[data-action=order],.chart-hit')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}if(e.key==='Escape')close();if(e.key==='Tab'&&$('.dialog')){const inputs=[...$('.dialog').querySelectorAll('button,input,select,textarea')].filter(x=>!x.disabled);if(e.shiftKey&&document.activeElement===inputs[0]){e.preventDefault();inputs.at(-1).focus();}else if(!e.shiftKey&&document.activeElement===inputs.at(-1)){e.preventDefault();inputs[0].focus();}}});
+  document.addEventListener('keydown',e=>{if(['Enter',' '].includes(e.key)&&e.target.matches('tr[data-action=order],.chart-hit')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
   document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b||b.disabled)return;e.preventDefault();const a=b.dataset.action;try{
     if(a==='switch-business'){tenant=b.dataset.id;restore();page='overview';await loadPage();}
     else if(a==='period-today'){const now=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'});filters={...filters,from:now,to:now};await loadPage();}
@@ -466,8 +572,8 @@
       page='orders';await loadPage();
     }
     else if(a==='refresh')await loadPage();
-    else if(a==='close')close();
-    else if(a==='logout'){if(!confirm('Выйти из кабинета на этом устройстве?'))return;await api('/auth/logout',{method:'POST'});forgetViews();close();loginPage();}
+    else if(a==='close')await requestClose();
+    else if(a==='logout'){if(!await UnagiAdmin.confirmAction('Выйти из кабинета?','На этом устройстве потребуется снова войти.','Выйти'))return;await api('/auth/logout',{method:'POST'});forgetViews();close();loginPage();}
     else if(a==='create'||a==='edit'){branchFormDraft=null;await recordForm(b.dataset.kind,a==='edit'?b.dataset.id:undefined);}
     else if(a==='orders-sort'){
       captureOrderFilters();
@@ -516,19 +622,21 @@
         'Настройка применяется ко всем точкам бренда. Сохранение данных не включает оплату картой или СБП автоматически.');
       const fields=field('terminalKey','Номер терминала (TerminalKey)','','text','required maxlength="100" autocomplete="off" spellcheck="false"')+
         field('password','Пароль терминала','','password','required maxlength="1000" autocomplete="new-password"');
-      dialog('Т-Банк · '+brand.data.name,info+'<p class="sub">Скопируйте оба значения из настроек терминала интернет-эквайринга Т-Банка. Пароль от личного кабинета здесь не нужен.</p><div class="form-grid">'+fields+'</div>'+
+      const fromPoint=b.closest('form')?.dataset.branch;
+      const bank=dialog('Т-Банк · '+brand.data.name,info+'<p class="sub">Скопируйте оба значения из настроек терминала интернет-эквайринга Т-Банка. Пароль от личного кабинета здесь не нужен.</p><div class="form-grid">'+fields+'</div>'+
         (saved?'<label><input type="checkbox" required> Заменить сохранённые данные терминала у всех точек бренда</label>':''),
         saved?'Заменить данные':'Сохранить данные',async f=>{
           const values=formData(f);
           await api(endpoint('integrations'),{method:'POST',body:{provider:'tbank',brandId,revision:saved?.revision??0,terminalKey:values.terminalKey.trim(),password:values.password.trim()}});
-          f.reset();close();toast('Данные Т-Банка сохранены. Подключение ещё не проверено.');await loadPage();
+          f.reset();close();toast('Данные Т-Банка сохранены. Подключение ещё не проверено.');await loadPage();if(fromPoint)await branchPayments(fromPoint);
         });
+      if(fromPoint)bank.goBack=()=>branchPayments(fromPoint);
     }
     else if(a==='credentials'){const provider=b.dataset.provider,brandId=b.dataset.id;dialog('Доступ · iiko',notice('Ключ не попадёт в приложение','После сохранения секретные значения обратно не показываются.')+`<div class="form-grid">${field('apiLogin','API-ключ ресторана iiko','','password','required autocomplete="off"')+field('appId','appId приложения iiko (для v2)','','text','autocomplete="off"')+field('clientSecret','clientSecret приложения iiko (для v2)','','password','autocomplete="off"')}</div>`,'Сохранить доступ',async f=>{await api(endpoint('integrations'),{method:'POST',body:{provider,brandId,...formData(f)}});close();toast('Доступ сохранён. Проверка интеграции ещё требуется.');await loadPage();});}
     else if(a==='check-iiko'||a==='menu-preview'){b.disabled=true;const result=await api(endpoint('integrations/'+b.dataset.id+'/'+a),{method:'POST'});if(a==='menu-preview'&&page==='catalog')await loadPage();dialog('Результат проверки',a==='check-iiko'?table(['Организация','ID'],result.organizations.map(o=>[esc(o.name),esc(o.id)])):`<p class="sub">${esc(result.message)}</p>`+table(['Категория','Позиций'],result.categories.map(c=>[esc(c.name),c.items])));}
     else if(a==='point-payments'){branchFormDraft=null;await branchPayments(b.dataset.branch);}
     else if(a==='branch-payments'){
-      branchFormDraft={id:b.dataset.branch,fields:[...document.querySelectorAll('#dialog-form [name]')].map(e=>({name:e.name,value:e.value,checked:e.checked}))};
+      branchFormDraft={id:b.dataset.branch,revision:$('#dialog-form').pointRevision,changed:$('#dialog-form').changed(),fields:[...document.querySelectorAll('#dialog-form [name]')].map(e=>({name:e.name,value:e.value,checked:e.checked}))};
       await branchPayments(b.dataset.branch);
     }
     else if(a==='branch-payment-back')await recordForm('branch',b.dataset.branch);
@@ -543,12 +651,13 @@
         check('delivery','Действует на доставку',saved.delivery??true)+check('pickup','Действует на самовывоз',saved.pickup??true)+
         check('isDefault','Выбирать по умолчанию',saved.isDefault??false)+check('app','Отображать в приложении',saved.app??true)+
         check('site','Отображать на сайте',saved.site??true)+check('enabled','Активировать для точки',saved.enabled??true);
-      dialog(result.branch.name+' · '+result.method.name,notice('Настройки точки','Выберите тип из iiko. Перед запуском оплаты потребуется отдельно проверить банк и фискализацию.')+
+      const mapping=dialog(result.branch.name+' · '+result.method.name,notice('Настройки точки','Выберите тип из iiko. Перед запуском оплаты потребуется отдельно проверить банк и фискализацию.')+
         (!chosen&&saved.iikoPaymentTypeId?notice('Тип недоступен','Ранее выбранный тип удалён или недоступен в iiko. Выберите действующий тип.',true):'')+form,'Сохранить',async form=>{
           const x=formData(form);
           await api(route,{method:'PUT',body:{revision,iikoPaymentTypeId:x.iikoPaymentTypeId,enabled:!!x.enabled,delivery:!!x.delivery,pickup:!!x.pickup,app:!!x.app,site:!!x.site,isDefault:!!x.isDefault}});
           close();toast('Сопоставление сохранено для точки');await branchPayments(branch);
         });
+      mapping.goBack=()=>branchPayments(branch);
     }
     else if(a==='check-menu-item'){
       const brandId=b.dataset.id,menu=await api('/public/'+encodeURIComponent(tenant)+'/published-menu/'+encodeURIComponent(brandId));
@@ -600,6 +709,7 @@
       });
     }
     else if(a==='remove-cover'){
+      if(!await UnagiAdmin.confirmAction('Убрать видео?','Ролик исчезнет с первого экрана.','Убрать',true))return;
       await api(endpoint('menu-videos/'+b.dataset.brand+'?file='+encodeURIComponent(b.dataset.file)),{method:'DELETE'});close();toast('Видео первого экрана убрано');
     }
     else if(a==='menu-videos'){
@@ -625,13 +735,13 @@
         finally {submit.textContent='Загрузить';}
       });
     }
-    else if(a==='remove-video'){await api(endpoint('menu-videos/'+b.dataset.brand+'/'+b.dataset.id),{method:'DELETE'});close();toast('Видео убрано. Карточка снова обычная.');}
+    else if(a==='remove-video'){if(!await UnagiAdmin.confirmAction('Убрать видео?','В карточке останется фотография блюда.','Убрать',true))return;await api(endpoint('menu-videos/'+b.dataset.brand+'/'+b.dataset.id),{method:'DELETE'});close();toast('Видео убрано. Карточка снова обычная.');}
     else if(a==='preview-catalog'){
       const brandId=b.dataset.id,r=await api(endpoint('menu-preview/'+brandId));
       dialog('Предпросмотр меню',notice('Меню готово к публикации',`${r.products.length} вариантов блюд. ${r.categories.length-1} групп. Публикация заменит текущую витрину этого бренда.`)+(r.warnings.length?notice('Замечания',r.warnings.join('; '),true):'')+table(['Блюдо','Цена','Добавки'],r.products.map(p=>[esc(p.name),rub(p.priceMinor),p.modifierGroups.length?'Есть · выбор в карточке блюда':'Нет'])),'Опубликовать',async()=>{await api(endpoint('menu-publish/'+brandId),{method:'POST',body:{snapshotId:r.snapshotId,revision:r.publishedRevision}});close();toast('Меню опубликовано. Перезапустите приложение, чтобы загрузить его.');await loadPage();});
     }
     else if(a==='new-invitation')dialog('Пригласить владельца',field('email','Почта владельца','','email','required')+field('days','Срок действия, дней',7,'number','required min="1" max="30"'),'Создать ссылку',async f=>{const b=formData(f);const r=await api('/platform/invitations',{method:'POST',body:{email:b.email,days:Number(b.days)}});await loadPage();dialog('Приглашение создано',notice('Сохраните ссылку','Она даёт право создать кабинет владельца и больше не будет показана.')+field('url','Ссылка для клиента',r.url,'text','readonly'));});
-    else if(a==='revoke-invitation'){if(!confirm('Отозвать приглашение? Ссылка перестанет действовать.'))return;await api('/platform/invitations/'+b.dataset.id+'/revoke',{method:'POST'});await loadPage();}
+    else if(a==='revoke-invitation'){if(!await UnagiAdmin.confirmAction('Отозвать приглашение?','Ссылка перестанет действовать.','Отозвать',true))return;await api('/platform/invitations/'+b.dataset.id+'/revoke',{method:'POST'});await loadPage();}
     else if(a==='new-user')dialog('Новый сотрудник',`<div class="form-grid">${field('name','Имя','','text','required')}${field('email','Почта','','email','required')}${select('role','Роль','operator',(user.role==='platform'?['owner','manager','operator','analyst']:['manager','operator','analyst']).map(k=>[k,label(k)]))}${field('password','Начальный пароль — от 14 символов','','password','required minlength="14" autocomplete="new-password"')}</div>`,'Создать',async f=>{await api(endpoint('users'),{method:'POST',body:formData(f)});close();await loadPage();});
     else if(a==='staff-role'){
       const id=b.dataset.id;
@@ -641,12 +751,12 @@
         close();await loadPage();
       });
     }
-    else if(a==='user-active'){if(!confirm(b.dataset.active==='true'?'Включить учётную запись?':'Отключить сотрудника и завершить его сеансы?'))return;await api(endpoint('users/'+b.dataset.id),{method:'PATCH',body:{active:b.dataset.active==='true'}});await loadPage();}
+    else if(a==='user-active'){if(!await UnagiAdmin.confirmAction(...(b.dataset.active==='true'?['Включить учётную запись?','Сотрудник сможет войти в кабинет.','Включить']:['Отключить сотрудника?','Все его сеансы будут завершены.','Отключить',true])))return;await api(endpoint('users/'+b.dataset.id),{method:'PATCH',body:{active:b.dataset.active==='true'}});await loadPage();}
     else if(a==='new-invoice')dialog('Сформировать счёт',field('period','Месяц',new Date().toISOString().slice(0,7),'month','required'),'Сформировать',async f=>{await api(endpoint('invoices'),{method:'POST',body:formData(f)});close();await loadPage();});
     else if(a==='invoice-paid')dialog('Подтверждение оплаты счёта',field('reference','Номер документа / комментарий','','text','required minlength="3"'),'Отметить оплату',async f=>{await api(endpoint('invoices/'+b.dataset.id+'/paid'),{method:'POST',body:formData(f)});close();await loadPage();});
     else if(a==='queue-mail'){const result=await api('/platform/mail/reminders',{method:'POST'});toast('Писем добавлено: '+result.queued);await loadPage();}
     else if(a==='export'){const response=await fetch('/api'+endpoint('reports?'+reportQuery()+'&format=csv'),{credentials:'same-origin'});if(!response.ok)throw new Error('Экспорт не выполнен');const url=URL.createObjectURL(await response.blob());const link=document.createElement('a');link.href=url;link.download='unagi-orders.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-  }catch(error){toast(error.message);}finally{if(b.isConnected)b.disabled=false;}});
+  }catch(error){dialogError(error.message);}finally{if(b.isConnected)b.disabled=false;}});
   let guestRequest=0;
   async function guestPage(target,selected='',view){
     const seq=++guestRequest;
@@ -717,7 +827,7 @@
         ${body||'<p>В загруженной истории нет заказов с этим номером.</p>'}${pager}`);
       for(const [action,step] of [['guest-prev',-1],['guest-next',1]]){
         const el=$('#modal [data-action="'+action+'"]');
-        if(el)el.onclick=e=>{e.preventDefault();openGuest(g,n+step).catch(error=>toast(error.message));};
+        if(el)el.onclick=e=>{e.preventDefault();openGuest(g,n+step).catch(error=>dialogError(error.message));};
       }
     }
   }
@@ -817,5 +927,5 @@
   setInterval(checkImport,60000);
   setInterval(checkDelays,20000);
   initialize();
-  setInterval(()=>{if(user&&!document.hidden&&!$('#modal').children.length&&['overview','orders','reports'].includes(page))loadPage();},300000);
+  setInterval(()=>{if(user&&!document.hidden&&!$('dialog[open]')&&['overview','orders','reports'].includes(page))loadPage();},300000);
 })();
