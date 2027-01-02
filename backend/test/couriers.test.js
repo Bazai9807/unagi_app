@@ -7,20 +7,31 @@ import {refreshDetails} from '../src/order-details.js';
 
 test('courier activation, assignment isolation, shifts and revocation',async t=>{
   const db=await database({dataDir:'memory://'}), key='ab'.repeat(32), origin='https://localhost';
-  const app=await createApp({origin,key},db);
+  const ids=[id(),id(),id(),id()];
+  const courierReader=async(method,body)=>{
+    assert.equal(method,'/api/1/employees/couriers');
+    assert.deepEqual(body.organizationIds,['org']);
+    return {employees:[{organizationId:'other',items:[{id:id(),isDeleted:false,firstName:'Other'}]},
+      {organizationId:'org',items:ids.map((id,i)=>({id,isDeleted:i===3,firstName:'Courier '+i}))}]};
+  };
+  const app=await createApp({origin,key,courierReader},db);
   t.after(async()=>{await app.close();await db.close();});
   await db.exec(`INSERT INTO tenants(id,name,email) VALUES('a','A','a'),('b','B','b');
-    INSERT INTO records(tenant_id,kind,id,data) VALUES ('a','branch','p','{"active":true,"name":"Point"}'),('b','branch','q','{"active":true}');
+    INSERT INTO records(tenant_id,kind,id,data) VALUES ('a','branch','p','{"active":true,"name":"Point","organizationId":"org","brandId":"brand"}'),('b','branch','q','{"active":true}');
     INSERT INTO users(id,email,password,name,role,tenant_id) VALUES ('owner','a','x','A','owner','a'),('platform','b','x','B','platform',NULL);`);
   for(const role of ['owner','platform'])await db.query("INSERT INTO sessions VALUES($1,$2,'test',now()+interval '1 hour',now())",[hash(role),role]);
   const admin=(role,tenant,body,tail='')=>app.inject({method:body?'POST':'GET',url:'/api/admin/'+tenant+'/couriers'+tail,headers:{origin,'x-csrf-token':'test',cookie:'unagi_session='+role},payload:body});
-  const iiko=id(),body={name:'A',branch:'p',iiko};
+  await db.query("INSERT INTO records(tenant_id,kind,id,data) VALUES ('a','integration','iiko_brand',$1)",[JSON.stringify({secret:seal({},key)})]);
+  const iiko=ids[0],body={name:'A',branch:'p',iiko};
+  assert.equal((await admin('owner','a',null,'/directory?branch=p')).json().length,3);
+  assert.equal((await admin('owner','a',{...body,iiko:ids[3]})).statusCode,409);
+  assert.equal((await admin('owner','a',{...body,iiko:id()})).statusCode,409);
   assert.equal((await admin('owner','b')).statusCode,403);
   assert.equal((await admin('owner','a',{...body,branch:'q'})).statusCode,400);
   const creds={phone:'+7 (900) 000-00-01',password:'example-only-123'};
-  const account2=await admin('owner','a',{...body,...creds,iiko:id()});
+  const account2=await admin('owner','a',{...body,...creds,iiko:ids[1]});
   assert.equal(account2.statusCode,200,account2.body);
-  assert.equal((await admin('owner','a',{...body,...creds,iiko:id(),phone:'89000000001'})).statusCode,409);
+  assert.equal((await admin('owner','a',{...body,...creds,iiko:ids[2],phone:'89000000001'})).statusCode,409);
   const login=password=>app.inject({method:'POST',url:'/api/courier/login',payload:{phone:'9000000001',password}});
   assert.equal((await login('wrong-password')).statusCode,401);
   const session=await login(creds.password);
@@ -54,7 +65,7 @@ test('courier activation, assignment isolation, shifts and revocation',async t=>
   await db.query(`INSERT INTO orders(id,tenant_id,branch_id,brand_id,idempotency_key,request_hash,status,payment_status,mode,total,data)
     VALUES($1,'a','p','x',$1,'x','ready','unpaid','live',100,$2)`,[id(),JSON.stringify({...data,assignedCourierId:null})]);
   const suggestions=await admin('owner','a',null,'/dispatch');
-  assert.equal(suggestions.json()[0].suggested,'A');
+  assert.equal(suggestions.json()[0].suggested,'Courier 0');
   assert.ok(!suggestions.body.includes('Street'));
   const list=await admin('platform','a');
   assert.equal(list.json().find(x=>x.id===account.id).jobs,1);

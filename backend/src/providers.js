@@ -72,7 +72,7 @@ export async function callcheck(method,body,key) {
 export async function iikoRead(method,body,credentials) {
   // Read-only adapter. Creating production orders is separately gated until tenant mappings are verified.
   const calculate=method==='/api/1/loyalty/iiko/calculate';
-  need(calculate||['/api/1/loyalty/iiko/customer/info','/api/1/deliveries/by_delivery_date_and_status','/api/1/commands/status','/api/1/organizations/settings','/api/1/deliveries/by_id','/api/1/delivery_restrictions','/api/1/organizations','/api/1/terminal_groups','/api/1/stop_lists','/api/2/menu','/api/2/menu/by_id','/api/menu/v3/by_id','/api/1/payment_types'].includes(method),400,'Метод не разрешён');
+  need(calculate||['/api/1/employees/couriers','/api/1/loyalty/iiko/customer/info','/api/1/deliveries/by_delivery_date_and_status','/api/1/commands/status','/api/1/organizations/settings','/api/1/deliveries/by_id','/api/1/delivery_restrictions','/api/1/organizations','/api/1/terminal_groups','/api/1/stop_lists','/api/2/menu','/api/2/menu/by_id','/api/menu/v3/by_id','/api/1/payment_types'].includes(method),400,'Метод не разрешён');
   const signal=calculate?AbortSignal.timeout(6500):undefined;
   return iikoRequest(method,body,credentials,signal);
 }

@@ -38,6 +38,7 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     let json=[];
     if(path==='/api/auth/me')json={id:'u',tenantId:'demo',role,name:'Тест',csrf:'test'};
     if(path==='/api/platform/tenants')json=[{id:'demo',name:'Тест'}];
+    if(path.endsWith('/couriers/directory'))json=[{name:'Анна',id:'6a27dd4b-f648-4ac2-8e0d-d78e6a675e77'}];
     if(path.endsWith('/couriers'))json=route.request().method()==='POST'?{id:'a'}:[{id:'a',name:'Курьер Иван',branch_id:'point',active:true,jobs:2,balance:12300,position:{lon:37,lat:55,at:Date.now()},pending:[{id:'p',kind:'incident',number:25,note:'Нет ответа'}]}];
     if(path.endsWith('/overview'))json={integrations:[],brands:[{id:'brand',data:{name:'Бренд',active:true}}],branches:[{id:'point',data:{name:'Точка',active:true,brandId:'brand',modes:{}}}],capabilities:{orders:'live'}};
     if(path.endsWith('/reports'))json={summary:{},byDay:[{label:'2027-01-01',value:1}],byBrand:[],byBranch:[{label:'Точка',value:1}],byStatus:[],byPayment:[],byFulfillment:[],byHour:[],products:[],unavailable:[]};
@@ -201,8 +202,7 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
       await page.locator('#content .notice').filter({hasText:'Нет ответа'}).waitFor();
       assert.equal(await page.locator('[data-action=courier-resolve]').count(),3);
       await page.locator('[data-action=courier-new]').click();
-      await page.locator('#dialog-form [name=name]').fill('Анна');
-      await page.locator('#dialog-form [name=iiko]').fill('6a27dd4b-f648-4ac2-8e0d-d78e6a675e77');
+      await page.locator('#dialog-form select[name=iiko]').selectOption({label:'Анна'});
       await page.locator('#dialog-form [name=phone]').fill('+79000000001');
       await page.locator('#dialog-form [name=password]').fill('example-only-123');
       const created=page.waitForRequest(r=>r.url().endsWith('/couriers')&&r.method()==='POST');

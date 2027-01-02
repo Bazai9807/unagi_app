@@ -1,3 +1,4 @@
+import {iikoRead} from './providers.js';
 import {begin,enabled} from './courier-sbp.js';
 import {operations,resolve,summary,lastFix} from './courier-operations.js';
 import {z} from 'zod';
@@ -65,17 +66,42 @@ export function registerCouriers(app,db,config){
       position:c.active&&c.linked&&c.started_at&&c.jobs?lastFix(position_encrypted,config.key):null,
       ...await summary(db,c,config.key)})));
   });
+  async function directory(tenant,point){
+    const branch=await record(db,tenant,'branch',point);
+    need(branch?.data.active,400,'Выберите действующую точку');
+    const {brandId,organizationId}=branch.data;
+    const link=await record(db,tenant,'integration','iiko_'+brandId);
+    need(organizationId&&link?.data.secret,409,'Для точки не настроена связь с iiko');
+    const read=config.courierReader||iikoRead;
+    const response=await read('/api/1/employees/couriers',{organizationIds:[organizationId]},unseal(link.data.secret,config.key));
+    const group=response.employees?.find(x=>x.organizationId===organizationId);
+    need(Array.isArray(group?.items),502,'iiko не вернула список курьеров точки');
+    const people=group.items.filter(x=>x.isDeleted===false&&z.string().uuid().safeParse(x.id).success)
+      .map(x=>({id:x.id.toLowerCase(),name:([x.lastName,x.firstName,x.middleName].filter(Boolean).join(' ').trim()||x.displayName||'').trim().slice(0,100)}))
+      .filter(x=>x.name).sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+    return {people,revision:branch.revision};
+  }
+  app.get(admin+'/directory',async req=>{
+    const tenant=await scope(app,req);
+    const {people}=await directory(tenant,z.string().min(1).parse(req.query.branch));
+    const linked=new Set((await rows(db,'SELECT iiko_id FROM courier_accounts WHERE tenant_id=$1',[tenant])).map(x=>x.iiko_id));
+    return people.filter(x=>!linked.has(x.id));
+  });
   app.post(admin,async req=>{
     const tenant=await scope(app,req);
-    const b=z.object({name:z.string().trim().min(1).max(100),branch:z.string().min(1),
+    const b=z.object({name:z.string().max(100).optional(),branch:z.string().min(1),
       iiko:z.string().trim().uuid().toLowerCase(),...credentials.partial().shape}).strict().refine(v=>!!v.phone===!!v.password).parse(req.body);
+    const {people,revision}=await directory(tenant,b.branch);
+    const person=people.find(x=>x.id===b.iiko);
+    need(person,409,'Курьер отсутствует в списке iiko этой точки');
     return db.transaction(async tx=>{
       const branch=await record(tx,tenant,'branch',b.branch);
+      need(branch?.revision===revision,409,'Данные точки изменились. Откройте форму заново.');
       need(branch?.data.active,400,'Выберите действующую точку');
       const account=id();
       need(await one(tx,`INSERT INTO courier_accounts(id,tenant_id,branch_id,name,iiko_id)
         VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING id`,
-        [account,tenant,b.branch,b.name,b.iiko]),409,'Этот курьер уже зарегистрирован');
+        [account,tenant,b.branch,person.name,b.iiko]),409,'Этот курьер уже зарегистрирован');
       await audit(tx,tenant,req.user.id,'courier.create',account,{branch:b.branch});
       if(b.phone){await setLogin(tx,account,b,config.key);return {id:account};}
       return issue(tx,account);

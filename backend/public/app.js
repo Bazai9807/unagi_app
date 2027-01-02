@@ -155,7 +155,7 @@
             })).join('')+
             panel('На смене · '+accounts.filter(c=>c.started_at).length,accounts.length?table(['Курьер','Точка','Доступ','Смена','Заказы','Доставлено из заказов за 7 дней','На руках','Карта','Последняя связь','Действия'],accounts.map(c=>{
               const attr='data-id="'+esc(c.id)+'"';
-              return [esc(c.name)+'<br>'+esc(c.phone||'Вход по коду')+'<br><small>'+esc(c.iiko_id)+'</small>',esc(branchName(c.branch_id)),!c.active?'Отключён':c.linked?'Подключён':'Нет сеанса',
+              return [esc(c.name)+'<br>'+esc(c.phone||'Вход по коду'),esc(branchName(c.branch_id)),!c.active?'Отключён':c.linked?'Подключён':'Нет сеанса',
                 c.started_at?esc(new Date(c.started_at).toLocaleString('ru-RU')):'Вне смены',esc(c.jobs),esc(c.completed),((c.balance||0)/100).toFixed(2)+' ₽',c.position?'<a target="_blank" rel="noreferrer" href="https://yandex.ru/maps/?pt='+encodeURIComponent(c.position.lon+','+c.position.lat)+'&amp;z=16">'+esc(new Date(c.position.at).toLocaleTimeString('ru-RU'))+'</a>':'Нет координат',c.last_seen?esc(new Date(c.last_seen).toLocaleString('ru-RU')):'—',
                 button('Телефон и пароль','courier-login',attr+' data-phone="'+esc(c.phone)+'"')+button('Новый код','courier-issue',attr)+(c.active?button('Отключить','courier-disable',attr):'')+(c.started_at&&!c.jobs?button('Закрыть смену','courier-close',attr):'')];
             })):notice('Курьеров пока нет','Укажите телефон и задайте пароль для входа.'));
@@ -786,7 +786,30 @@
       }else if(a==='courier-new'){
         const points=overview.branches.filter(x=>x.data.active).map(x=>[x.id,x.data.name]);
         if(!points.length)return toast('Сначала включите точку');
-        dialog('Новый курьер',field('name','Имя','','text','required maxlength="100"')+select('branch','Точка',points[0][0],points)+field('iiko','UUID курьера в iiko','','text','required maxlength="36"')+loginFields,'Создать',f=>save('couriers',formData(f)));
+        dialog('Новый курьер',select('branch','Точка',points[0][0],points)+select('iiko','Курьер из iiko','',[])+loginFields,'Создать',f=>save('couriers',formData(f)));
+        const form=$('#dialog-form'),point=form.elements.branch,person=form.elements.iiko,submit=form.querySelector('[type=submit]');
+        person.required=true;
+        let version=0;
+        async function refresh(){
+          const current=++version;
+          submit.disabled=person.disabled=true;
+          person.replaceChildren(new Option('Загрузка…',''));
+          try{
+            const people=await api(endpoint('couriers/directory?branch='+encodeURIComponent(point.value)));
+            if(!form.isConnected||current!==version||businessId!==tenant)return;
+            person.replaceChildren(new Option(people.length?'Выберите курьера':'Нет доступных курьеров',''));
+            for(const p of people)person.add(new Option(p.name,p.id));
+            person.disabled=!people.length;
+          }catch(err){
+            if(form.isConnected&&current===version){
+              person.replaceChildren(new Option('Список недоступен',''));
+              dialogError(err.message);
+            }
+          }
+        }
+        point.onchange=refresh;
+        person.onchange=()=>{submit.disabled=!person.value;};
+        await refresh();
       }else{
         const action=a.slice(8);
         const title={issue:'Выдать новый код и завершить старый сеанс?',disable:'Отключить доступ курьера?',close:'Закрыть смену?'}[action];
