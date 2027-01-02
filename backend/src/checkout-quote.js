@@ -9,11 +9,11 @@ import {loyaltyItems} from './delivery-discounts.js';
 import {iikoRead} from './providers.js';
 import {tenant,brandId,method,input,openNow,schedule,liftService} from './checkout-rules.js';
 
-export async function prepare(db,config,customer,channel,raw){
+export async function prepare(db,config,customer,channel,raw,operatorName){
   const x=input.parse(raw);
   const guest=await one(db,'SELECT profile_encrypted,phone_encrypted FROM customers WHERE tenant_id=$1 AND id=$2',[tenant,customer]);
-  need(guest?.profile_encrypted,409,'Войдите заново и укажите имя и фамилию.');
-  const profile=unseal(guest.profile_encrypted,config.key);
+  need(guest&&(operatorName||guest.profile_encrypted),409,'Войдите заново и укажите имя и фамилию.');
+  const profile=operatorName?null:unseal(guest.profile_encrypted,config.key);
   const {estimate,unavailable,menu,branch,brand,credentials,stops}=await verifyBasket(db,config,tenant,{...x,brandId});
   const p=branch.data,{organizationId,terminalGroupId}=p;
   need(p.modes[x.mode],409,'Способ получения недоступен');
@@ -59,7 +59,7 @@ export async function prepare(db,config,customer,channel,raw){
   need(Math.abs(sum*100-discountMinor-total)<0.001&&items.every(i=>(i.modifiers||[]).every(m=>Math.abs(m.price*100-Math.round(m.price*100))<0.001)),409,'Не удалось сверить сумму заказа');
   const order={id:id(),phone:unseal(guest.phone_encrypted,config.key),menuId:String(brand.data.menuId),
     orderServiceType:x.mode==='pickup'?'DeliveryByClient':'DeliveryByCourier',
-    customer:{type:'one-time',name:profile.firstName+' '+profile.lastName},
+    customer:{type:'one-time',name:operatorName||profile.firstName+' '+profile.lastName},
     comment:['Приборы: '+x.cutlery,x.comment].filter(Boolean).join('. '),items,
     payments:[{paymentTypeKind:kind,paymentTypeId:map.iikoPaymentTypeId,sum:total/100,isProcessedExternally:online}]};
   const planned=schedule(p,x.scheduledAt,minutes);
@@ -67,7 +67,7 @@ export async function prepare(db,config,customer,channel,raw){
   if(discountsInfo)order.discountsInfo=discountsInfo;
   if(deliveryPoint)order.deliveryPoint=deliveryPoint;
   if(p.priceCategoryId||brand.data.priceCategoryId)order.priceCategoryId=p.priceCategoryId||brand.data.priceCategoryId;
-  const guestDetails=seal({address:deliveryPoint?destination(deliveryPoint.address):p.address||p.name,
+  const guestDetails=seal({...(operatorName?{name:operatorName,phone:order.phone}:{}),address:deliveryPoint?destination(deliveryPoint.address):p.address||p.name,
     comment:x.comment||'',cutlery:x.cutlery},config.key);
   const data={guestDetails,phoneHash:keyedHash(phone(order.phone),config.key),estimatedAt:minutes?Date.now()+minutes*60000:null,brandName:brand.data.name,branchName:p.name,organizationId,terminalGroupId,fulfillment:x.mode,
     methodName:payment.name||'Наличные',deliveryFeeMinor:fee,deliveryDiscountMinor:discountMinor,lines:estimate.lines.map(l=>({...l,productId:l.id,sum:l.totalMinor}))};

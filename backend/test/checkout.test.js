@@ -102,6 +102,8 @@ test('cash pickup: validate before send, no duplicate after concurrent submit, t
   await assert.rejects(submit({...x,phone:'another'}));
   await assert.rejects(submit({...x,methodId:'unagi-1-card'}));
   assert.equal((await prepare(db,config,'test','site',x)).body.order.completeBefore,undefined);
+  const byPhone=await prepare(db,config,'test','site',x,'Операторский заказ');
+  assert.equal(byPhone.body.order.customer.name,'Операторский заказ');
   const at=Math.ceil(Date.now()/600000)*600000+3600000;
   const planned=await prepare(db,config,'test','site',{...x,scheduledAt:new Date(at).toISOString()});
   assert.equal(planned.data.promisedAt,at);
@@ -265,4 +267,11 @@ test('cash pickup: validate before send, no duplicate after concurrent submit, t
   bank.Status='REFUNDED';
   await tick();
   assert.equal((await one(db,'SELECT payment_status FROM orders WHERE id=$1',[bank.OrderId])).payment_status,'refunded');
+  const contact={entry:'incoming-test',name:'Анна',actor:'test-operator'};
+  const basket={...x,key:id()},beforeCall=calls.length;
+  const byOperator=()=>place(db,config,'test','site',basket,contact);
+  const first=await byOperator();
+  assert.equal((await byOperator()).id,first.id);
+  assert.equal(calls.length,beforeCall+1);
+  assert.equal((await one(db,'SELECT data FROM orders WHERE id=$1',[first.id])).data.source,'mango');
 });

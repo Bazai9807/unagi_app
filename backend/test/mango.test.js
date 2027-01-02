@@ -17,6 +17,7 @@ test('MANGO signed inbound events, operator isolation, drafts and active orders'
   const settings={key:'demo',salt:'test-secret',actor:'operator',extension:'101'};
   assert.equal((await api('settings',settings,'operator')).statusCode,403);
   assert.equal((await api('settings',settings)).statusCode,200);
+  assert.equal((await api('voice',{},'operator')).statusCode,403);
   assert.ok(!(await api('settings')).body.includes(settings.salt));
   const number='+79000000011';
   const send=(seq,state,bad=false)=>{
@@ -37,6 +38,7 @@ test('MANGO signed inbound events, operator isolation, drafts and active orders'
   await db.query(`INSERT INTO orders(id,tenant_id,branch_id,brand_id,idempotency_key,request_hash,status,payment_status,mode,total,data)
     VALUES('id','a','p','x','id','x','ready','unpaid','live',100,$1)`,[JSON.stringify({phoneHash:keyedHash(number,key),guestDetails:seal({name:'Иван'},key)})]);
   const active=(await calls())[0];
+  assert.equal((await api('order',{confirm:true},'operator')).statusCode,403);
   assert.equal(active.name,'Иван');assert.equal(active.orders[0].id,'id');
   await send(3,'Disconnected');await send(2,'Connected');
   assert.deepEqual(await calls(),[]);

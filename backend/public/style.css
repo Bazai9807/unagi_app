@@ -122,4 +122,6 @@
 .guest-order p.dim{overflow-wrap:anywhere}
 @media(max-width:500px){.guest-order-block dl>div{grid-template-columns:1fr;gap:2px}.guest-order-block dt{font-size:11px}}
 
-#incoming-mango{position:fixed;z-index:2000;right:18px;bottom:18px;width:min(350px,calc(100vw - 36px));padding:20px;border-top:4px solid #ee6815;box-shadow:0 12px 40px #0003;overflow-wrap:anywhere}#incoming-mango h2{margin:12px 0 6px}#incoming-mango p{margin:10px 0}
+#mango-test,#incoming-mango{position:fixed;z-index:2000;right:18px;bottom:18px;width:min(350px,calc(100vw - 36px));padding:20px;border-top:4px solid #ee6815;box-shadow:0 12px 40px #0003;overflow-wrap:anywhere}#incoming-mango h2{margin:12px 0 6px}#incoming-mango p{margin:10px 0}
+#call-menu{max-height:210px;overflow:auto}.call-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0}.call-row span{flex:1}.call-row label{flex-basis:100%}.call-row input{width:64px;margin-left:10px}
+#mango-phone{position:fixed;right:18px;top:76px;z-index:1999;padding:10px;display:flex;gap:6px;max-width:95vw;flex-wrap:wrap}

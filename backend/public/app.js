@@ -64,21 +64,155 @@
   function table(headers,records){return `<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${records.map(r=>'<tr>'+r.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;}
   function panel(title,body,action=''){return `<section class="panel"><div class="panel-head"><h2>${esc(title)}</h2>${action}</div>${body}</section>`;}
   function heading(title,description,actions=''){return `<div class="page-head"><div><div class="eyebrow">${user.role==='platform'?'Разработчик / управление платформой':'Владелец / мой бизнес'}</div><h1>${esc(title)}</h1><p class="sub">${esc(description)}</p></div><div class="actions">${actions}</div></div>`;}
+  let voiceScope='';
+  function drawPhone(){
+    const el=$('#mango-phone');
+    if(!el)return;
+    const state=UnagiAdmin.phoneState();
+    el.replaceChildren();
+    function control(text,action){
+      const btn=document.createElement('button');btn.className='btn';btn.textContent=text;
+      btn.onclick=async()=>{btn.disabled=true;try{
+        if(action==='online'){
+          const g=await api(endpoint('mango/voice'),{method:'POST',body:{}});
+          if(el.isConnected&&voiceScope===tenant)await UnagiAdmin.phoneOn(g);
+        }else if(action==='offline')await UnagiAdmin.phoneOff();
+        else{
+          await UnagiAdmin.phoneAction(action);
+          if(action==='mute')controlSwap(btn,'Включить звук','unmute');
+          if(action==='hold')controlSwap(btn,'Вернуть','unhold');
+          if(action==='unmute')controlSwap(btn,'Микрофон выкл.','mute');
+          if(action==='unhold')controlSwap(btn,'Удержать','hold');
+        }
+      }catch{toast('Проверьте подключение телефона и доступ к микрофону');}finally{btn.disabled=false;}};
+      el.append(btn);return btn;
+    }
+    function controlSwap(old,text,action){if(old.isConnected)old.replaceWith(control(text,action));}
+    if(state==='talking'){control('Микрофон выкл.','mute');control('Удержать','hold');control('Завершить','hangup');}
+    else if(state==='offline')control('Выйти на линию','online');
+    else if(state==='ringing'){control('Ответить','answer');control('Отклонить','decline');}
+    else control(state==='connecting'?'Подключение…':'На линии · отключить','offline');
+  }
+  window.addEventListener('unagi-phone',drawPhone);
   let mangoTimer,mangoGeneration=0;
   const openedCalls=new Set(),hiddenCalls=new Set();
   function stopCalls(){
-    mangoGeneration++;clearTimeout(mangoTimer);$('#incoming-mango')?.remove();
+    mangoGeneration++;clearTimeout(mangoTimer);$('#mango-test')?.remove();$('#incoming-mango')?.remove();
   }
   async function showCall(c){
     if($('#modal dialog'))return toast('Сначала завершите работу с открытой карточкой');
     openedCalls.add(c.entry);
     if(c.orders.length===1)return orderDialog(c.orders[0].id);
     if(c.orders.length)return dialog('Текущие заказы',c.orders.map(o=>button('Заказ № '+esc(o.number),'order','data-id="'+esc(o.id)+'"')).join(''));
+    if(tenant==='unagi'||c.demo)return phoneOrder(c);
     const path=endpoint('mango/draft');
     dialog('Новый заказ по телефону',notice(c.number,'Черновик не отправляется в iiko.')+
       field('name','Имя',c.name,'text','required maxlength="100"')+field('address','Адрес','','text','maxlength="400"')+
       '<label class="field"><span>Состав заказа и комментарий</span><textarea required maxlength="2000" name="items"></textarea></label>',
       'Сохранить черновик',async f=>{await api(path,{method:'POST',body:{...formData(f),id:c.id}});close();toast('Черновик сохранён');});
+  }
+  async function phoneOrder(c){
+    const scope=tenant,cart=new Map(),apiRoot='/public/'+encodeURIComponent(scope);
+    const point=overview.branches.find(b=>b.id==='point-1')?.data.name||'Первая точка';
+    let menu,streets=[],quote=null,revision=0;
+    const form=dialog(c.demo?'Тестовый заказ · без отправки':'Заказ по телефону',notice(c.number,point+' · оплата наличными')+
+      '<div class="form-grid">'+field('name','Имя',c.name,'text','required maxlength="100"')+
+      select('mode','Получение','pickup',[['pickup','Самовывоз'],['delivery','Доставка']])+
+      '<div id="call-address" hidden>'+field('street','Улица','','text','list="streets" autocomplete="off"')+'<datalist id="streets"></datalist>'+select('house','Дом','',[['','Выберите улицу']])+field('flat','Квартира','','text','maxlength="20"')+'</div>'+
+      field('cutlery','Приборы','1','number','min="0" max="10" required')+'</div>'+
+      field('search','Меню','','search','placeholder="Найти блюдо" autocomplete="off"')+
+      '<div id="call-menu">Загрузка меню…</div><h3>Корзина</h3><div id="call-basket"></div>'+
+      field('note','Комментарий','','text','maxlength="250"')+
+      '<p id="call-total" role="status"></p>'+(c.demo?'':'<button type="button" class="btn" id="call-save">Сохранить черновик</button>'),
+      'Проверить сумму',async f=>{
+        if(!cart.size)throw Error('Добавьте блюдо');
+        const b=formData(f),delivery=b.mode==='delivery';
+        if(delivery&&!b.house)throw Error('Выберите улицу и дом из списка');
+        const items=[...cart.values()].map(v=>v.line);
+        if(!quote){
+          const version=revision;
+          const params=new URLSearchParams({items:JSON.stringify(items),revision:menu.revision,...(delivery?{addressId:b.house,preferred:'point-1'}:{})});
+          const result=await api(apiRoot+'/catalog-quote/unagi-1?'+params);
+          if(version!==revision||!f.isConnected)return;
+          if(delivery&&result.delivery?.branchId!=='point-1')throw Error('Адрес относится к другой точке');
+          quote={branchId:'point-1',revision:menu.revision,items,mode:b.mode,totalMinor:result.totalMinor??result.subtotalMinor,cutlery:Number(b.cutlery),comment:b.note,...(delivery?{addressId:b.house,flat:b.flat}:{})};
+          total.textContent='Блюда '+rub(result.subtotalMinor)+(delivery?' · доставка '+rub(result.deliveryFeeMinor):'')+' · итого '+rub(quote.totalMinor);
+          submit.textContent=c.demo?'Завершить тест':'Подтвердить заказ';
+          return;
+        }
+        if(c.demo){close();toast('Тест завершён. Заказ не отправлен.');return;}
+        if(!await UnagiAdmin.confirmAction('Отправить заказ в iiko?',c.number+' · '+point+' · '+rub(quote.totalMinor),'Отправить'))return;
+        if(!f.isConnected||tenant!==scope)return;
+        const result=await api(endpoint('mango/order'),{method:'POST',body:{call:c.id,name:b.name,confirm:true,basket:quote}});
+        close();toast('Статус заказа · '+label(result.status));await orderDialog(result.id);
+      });
+    const fields=form.elements,submit=form.querySelector('[type=submit]'),total=$('#call-total'),menuBox=$('#call-menu'),basket=$('#call-basket');
+    const reset=()=>{revision++;quote=null;submit.textContent='Проверить сумму';total.textContent='';};
+    form.addEventListener('input',reset);
+    function draw(){
+      reset();
+      basket.replaceChildren();
+      for(const [id,v] of cart){
+        const row=document.createElement('div');row.className='call-row';
+        row.innerHTML='<span>'+esc(v.name)+'</span><button type="button" class="btn">−</button><b>'+v.line[1]+'</b><button type="button" class="btn">+</button>';
+        row.querySelector('button').onclick=()=>{if(--v.line[1]===0)cart.delete(id);draw();};
+        row.lastElementChild.onclick=()=>{if(v.line[1]<30)v.line[1]++;draw();};
+        basket.append(row);
+      }
+      if(!cart.size)basket.textContent='Пока нет блюд';
+    }
+    function search(){
+      if(!menu)return;
+      menuBox.replaceChildren();
+      const query=fields.search.value.trim().toLowerCase();
+      for(const p of menu.products.filter(p=>p.name.toLowerCase().includes(query)).slice(0,40)){
+        const row=document.createElement('div');row.className='call-row';
+        const groups=p.modifierGroups||[];
+        row.innerHTML='<span>'+esc(p.name)+' · '+rub(p.priceMinor)+'</span><button class="btn" type="button">Добавить</button>';
+        const inputs=[];
+        groups.forEach((g,gi)=>g.items.forEach((m,mi)=>{
+          if(m.isHidden)return;
+          const control=document.createElement('label');
+          control.textContent=g.name+' · '+m.name+' '+rub(m.priceMinor);
+          const input=document.createElement('input');input.type='number';input.min=0;input.max=m.restrictions?.maxQuantity||g.restrictions?.maxQuantity||1;input.value=0;
+          inputs.push([gi,mi,input,m.name]);control.append(input);row.append(control);
+        }));
+        row.querySelector('button').onclick=()=>{
+          const selected=inputs.filter(x=>+x[2].value>0);
+          const line=[p.id,1];if(groups.length)line.push(selected.map(([g,m,i])=>[g,m,+i.value]));
+          const existing=cart.get(p.id);
+          if(existing&&JSON.stringify(existing.line[2])!==JSON.stringify(line[2]))return toast('Уберите прежний вариант этого блюда из корзины');
+          if(existing)existing.line[1]=Math.min(30,existing.line[1]+1);
+          else cart.set(p.id,{line,name:[p.name,...selected.map(x=>x[3]+' × '+x[2].value)].join(', ')});
+          draw();
+        };
+        menuBox.append(row);
+      }
+      if(!menuBox.children.length)menuBox.textContent='Блюда не найдены';
+    }
+    fields.search.oninput=search;
+    fields.mode.onchange=async()=>{
+      form.querySelector('#call-address').hidden=fields.mode.value!=='delivery';
+      if(fields.mode.value==='delivery'&&!streets.length){
+        try{streets=(await api(apiRoot+'/addresses/unagi-1')).streets;fields.street.oninput();}
+        catch{dialogError('Адреса недоступны');}
+      }
+    };
+    fields.street.oninput=()=>{
+      const q=fields.street.value.trim().toLowerCase();
+      const matches=streets.filter(([street])=>street.toLowerCase().includes(q));
+      form.querySelector('#streets').replaceChildren(...matches.slice(0,60).map(([s])=>new Option(s,s)));
+      const houses=matches.find(([s])=>s.toLowerCase()===q)?.[1]||[];
+      fields.house.replaceChildren(new Option('Выберите дом',''),...houses.map(([n,id])=>new Option(n,id)));
+    };
+    if(!c.demo)form.querySelector('#call-save').onclick=async()=>{
+      const b=formData(form);
+      try{
+        await api(endpoint('mango/draft'),{method:'POST',body:{id:c.id,name:b.name,address:b.mode==='pickup'?point:[b.street,fields.house.selectedOptions[0]?.text,b.flat].join(', '),items:[...[...cart.values()].map(v=>v.name+' × '+v.line[1]),b.note].join(' ')}});toast('Черновик сохранён');
+      }catch(e){dialogError(e.message);}
+    };
+    draw();
+    try{menu=await api(apiRoot+'/published-menu/unagi-1');search();}catch{menuBox.textContent='Меню недоступно';}
   }
   async function watchCalls(generation){
     if(!user||!['platform','owner','manager','operator'].includes(user.role)||generation!==mangoGeneration)return;
@@ -87,6 +221,12 @@
       const data=await api(endpoint('mango/calls'));
       if(generation!==mangoGeneration)return;
       if(data.enabled)delay=3000;
+      if(data.voice){
+        voiceScope=tenant;
+        if(!$('#mango-phone')){
+          const el=document.createElement('div');el.id='mango-phone';el.className='panel';document.body.append(el);drawPhone();
+        }
+      }else if(voiceScope){voiceScope='';$('#mango-phone')?.remove();await UnagiAdmin.phoneOff();}
       const call=data.calls?.find(c=>!hiddenCalls.has(c.id+c.state));
       const old=$('#incoming-mango');
       if(!call){old?.remove();return;}
@@ -109,7 +249,8 @@
   }
   function shell(){
     stopCalls();
-    if(page==='orders')watchCalls(mangoGeneration);
+    if(voiceScope&&voiceScope!==tenant){voiceScope='';$('#mango-phone')?.remove();UnagiAdmin.phoneOff();}
+    if(page==='orders'||voiceScope)watchCalls(mangoGeneration);
     UnagiAdmin.dispose();
     UnagiAdmin.shell($('#app'),{nav:nav.filter(([key])=>allowed(key)),page,user,tenant,tenants,label,portalTitle:portalTitle()});
   }
@@ -166,7 +307,7 @@
           target.innerHTML='<div class="order-strip"><div id="order-tabs"></div><span id="order-sync"></span><button data-action="refresh" aria-label="Обновить заказы" title="Обновить заказы"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6"/></svg></button></div><div id="order-search"></div><div class="order-statuses" aria-label="Статусы заказов"></div><div id="order-alerts" role="region" aria-label="Заказы, требующие внимания"></div><div id="order-results" aria-live="polite"></div>';
           if(['owner','platform','manager','operator'].includes(user.role)){
             const tools=document.createElement('div');tools.className='actions';
-            tools.innerHTML=button('Черновики звонков','mango-drafts')+(['owner','platform'].includes(user.role)?button('MANGO OFFICE','mango-settings'):'');
+            tools.innerHTML=button('Тест звонка','mango-demo')+button('Черновики звонков','mango-drafts')+(['owner','platform'].includes(user.role)?button('MANGO OFFICE','mango-settings'):'');
             target.querySelector('#order-search').before(tools);
           }
           paintSync();
@@ -593,7 +734,7 @@
       });
     UnagiAdmin.details($('#order-details'),o,{rub,label,orderDate,date},actions);
   }
-  async function loginPage(){stopCalls();openedCalls.clear();hiddenCalls.clear();UnagiAdmin.dispose();user=null;UnagiAdmin.auth($('#app'),false);}
+  async function loginPage(){voiceScope='';$('#mango-phone')?.remove();UnagiAdmin.phoneOff();stopCalls();openedCalls.clear();hiddenCalls.clear();UnagiAdmin.dispose();user=null;UnagiAdmin.auth($('#app'),false);}
   let invitationToken=new URLSearchParams(location.hash.slice(1)).get('invite');
   if(invitationToken)history.replaceState(null,'',location.pathname);
   function invitationPage(){UnagiAdmin.dispose();UnagiAdmin.auth($('#app'),true);}
@@ -662,6 +803,14 @@
       const {preorders:previous,sort,dateBy,...remaining}=keep;
       orderFilters=preorders?{...remaining,preorders:'yes',dateBy:'delivery'}:{...remaining};
       orderStatuses=[];orderPage=1;await loadPage();
+    }
+    else if(a==='mango-demo'){
+      if($('#mango-test'))return;
+      const card=document.createElement('aside');card.id='mango-test';card.className='panel';
+      card.innerHTML='<small>MANGO OFFICE · ТЕСТ</small><h2>Новый клиент</h2><p>+7 (000) 000-00-00</p><button class="btn primary">Ответить и открыть карточку</button> <button class="btn">Отклонить</button>';
+      card.lastElementChild.onclick=()=>card.remove();
+      card.querySelector('.primary').onclick=()=>{card.remove();phoneOrder({demo:true,number:'+7 (000) 000-00-00',name:''});};
+      document.body.append(card);
     }
     else if(a==='mango-drafts'){
       const list=await api(endpoint('mango/drafts'));

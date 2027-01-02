@@ -258,3 +258,4 @@ export function auth(target: Element, invitation: boolean) {
     )
   );
 }
+export {phoneAction,phoneOn,phoneOff,phoneState} from './phone';

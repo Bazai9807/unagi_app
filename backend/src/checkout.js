@@ -38,9 +38,9 @@ export async function reconcile(db,config,row){
   });
 }
 
-export async function place(db,config,customer,channel,raw){
+export async function place(db,config,customer,channel,raw,call){
   need(eligible(config,customer,raw?.branchId),503,'Приём заказов ещё не включён.','live_orders_not_ready');
-  const x=input.parse(raw),key='pilot:'+customer+':'+x.key,digest=hash(JSON.stringify(x));
+  const x=input.parse(raw),key=call?'mango:'+call.entry:'pilot:'+customer+':'+x.key,digest=hash(JSON.stringify(call?[x,call.name,customer]:x));
   const lookup=()=>one(db,'SELECT * FROM orders WHERE tenant_id=$1 AND idempotency_key=$2',[tenant,key]);
   const replay=async row=>{
     need(row.request_hash===digest,409,'Состав заказа изменён. Сначала проверьте предыдущий заказ.');
@@ -50,7 +50,8 @@ export async function place(db,config,customer,channel,raw){
   if(existing)return replay(existing);
   const pending=await checkBank(db,config,key,dispatch,false,digest);
   if(pending)return pending;
-  const {total,data,body,minutes}=await prepare(db,config,customer,channel,x);
+  const {total,data,body,minutes}=await prepare(db,config,customer,channel,x,call?.name);
+  if(call)Object.assign(data,{source:'mango',operatorId:call.actor});
   // Commit before network I/O. After an ambiguous response only read by the original UUID.
   const row=await db.transaction(async tx=>{
     await one(tx,'SELECT id FROM customers WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[tenant,customer]);

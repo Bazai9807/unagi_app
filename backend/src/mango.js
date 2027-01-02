@@ -1,6 +1,8 @@
 import {z} from 'zod';
 import {one,rows} from './db.js';
-import {seal,unseal,hash,keyedHash,equal,need,phone} from './security.js';
+import {place} from './checkout.js';
+import {input,method} from './checkout-rules.js';
+import {seal,id,unseal,hash,keyedHash,equal,need,phone} from './security.js';
 import {audit} from './audit.js';
 import {orderDetails} from './order-details.js';
 
@@ -54,11 +56,11 @@ export function registerMango(app,db,config){
       if(!Number.isSafeInteger(timestamp)||Math.abs(Date.now()/1000-timestamp)>300||!Number.isSafeInteger(seq)||!call_id||!entry_id||
         !['Appeared','Connected','OnHold','Disconnected'].includes(call_state))return reply.send('');
       let number;try{number=phone(event.from?.number);}catch{return reply.send('');}
-      await db.query(`INSERT INTO mango_calls(tenant_id,id,entry,extension,seq,state,caller,occurred_at)
-        VALUES($1,$2,$3,$4,$5,$6,$7,to_timestamp($8))
-        ON CONFLICT(tenant_id,id) DO UPDATE SET seq=EXCLUDED.seq,state=EXCLUDED.state,occurred_at=EXCLUDED.occurred_at
+      await db.query(`INSERT INTO mango_calls(tenant_id,id,entry,extension,seq,state,caller,occurred_at,answered)
+        VALUES($1,$2,$3,$4,$5,$6,$7,to_timestamp($8),$9)
+        ON CONFLICT(tenant_id,id) DO UPDATE SET seq=EXCLUDED.seq,state=EXCLUDED.state,occurred_at=EXCLUDED.occurred_at,answered=mango_calls.answered OR EXCLUDED.answered
         WHERE mango_calls.seq<EXCLUDED.seq AND mango_calls.state<>'Disconnected'`,
-        [tenant,hash(call_id),hash(entry_id),ext,seq,call_state,seal(number,config.key),timestamp]);
+        [tenant,hash(call_id),hash(entry_id),ext,seq,call_state,seal(number,config.key),timestamp,call_state==='Connected']);
       await db.query("DELETE FROM mango_calls WHERE occurred_at<now()-interval '1 day'");
       return reply.send('');
     });
@@ -90,12 +92,39 @@ export function registerMango(app,db,config){
     });
     return {count:list.length};
   });
+  // Only dedicated, inbound-only gateway credentials. Never return PBX credentials.
+  const gateway=(tenant,actor,ext)=>{
+    const g=config.voiceAccounts?.[tenant]?.[actor];
+    return ext&&g?.extension===ext&&/^[a-zA-Z0-9_-]+$/.test(g.login)&&g.password?.length>=20?g:null;
+  };
+  app.post(root+'/voice',async req=>{
+    const tenant=await app.scope(req,roles);
+    const g=gateway(tenant,req.user.id,await operator(db,req,tenant));
+    need(g,403,'Шлюз не настроен');
+    return {login:g.login,password:g.password};
+  });
   app.get(root+'/calls',async req=>{
     const tenant=await app.scope(req,roles),ext=await operator(db,req,tenant);
     if(!ext)return {enabled:false,calls:[]};
     const active=await rows(db,`SELECT * FROM mango_calls WHERE tenant_id=$1 AND extension=$2 AND state<>'Disconnected'
       AND occurred_at>now()-CASE WHEN state='Appeared' THEN interval '90 seconds' ELSE interval '1 hour' END ORDER BY occurred_at DESC LIMIT 3`,[tenant,ext]);
-    return {enabled:true,calls:await Promise.all(active.map(r=>caller(db,config.key,tenant,r)))};
+    return {enabled:true,voice:!!gateway(tenant,req.user.id,ext),calls:await Promise.all(active.map(r=>caller(db,config.key,tenant,r)))};
+  });
+  app.post(root+'/order',async req=>{
+    const tenant=await app.scope(req,roles),ext=await operator(db,req,tenant);
+    need(tenant==='unagi'&&ext&&config.liveOrders,403,'Приём заказов для этой линии недоступен');
+    const b=z.object({call:z.string().length(64),name:z.string().trim().min(1).max(100),confirm:z.literal(true),basket:input.omit({key:true,methodId:true})}).strict().parse(req.body);
+    need(b.basket.branchId==='point-1',409,'Выберите первую точку');
+    const row=await one(db,`SELECT entry,caller FROM mango_calls WHERE tenant_id=$1 AND extension=$2 AND id=$3
+      AND answered AND state IN ('Connected','OnHold','Disconnected') AND occurred_at>now()-interval '1 hour'`,[tenant,ext,b.call]);
+    need(row,409,'Не удалось подтвердить звонок');
+    const number=unseal(row.caller,config.key),digest=keyedHash(number,config.key);
+    const customer=await one(db,`INSERT INTO customers(id,tenant_id,phone_hash,phone_encrypted) VALUES($1,$2,$3,$4)
+      ON CONFLICT(tenant_id,phone_hash) DO UPDATE SET phone_hash=EXCLUDED.phone_hash RETURNING id`,[id(),tenant,digest,seal(number,config.key)]);
+    const key=row.entry.replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/,'$1-$2-4$3-8$4-$5');
+    const result=await place(db,config,customer.id,'site',{...b.basket,key,methodId:method},{entry:row.entry,name:b.name,actor:req.user.id});
+    await audit(db,tenant,req.user.id,'order.mango',result.id);
+    return result;
   });
   app.post(root+'/draft',async req=>{
     const tenant=await app.scope(req,roles),ext=await operator(db,req,tenant);

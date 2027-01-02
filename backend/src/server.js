@@ -38,7 +38,7 @@ export async function createApp(config,db){
     ['GET','HEAD'].includes(req.method)&&/^\/media\/(menu\/[a-f0-9]{64}\.webp|videos\/[a-f0-9]{32}\.mp4)$/.test(req.url)});
   app.addHook('onRequest',async(req,reply)=>{
     reply.header('x-content-type-options','nosniff').header('referrer-policy','no-referrer').header('x-frame-options','DENY');
-    reply.header('content-security-policy',"default-src 'self'; script-src 'self'; style-src 'self'"+(req.url.split('?')[0]==='/business'?" 'sha256-ZzewhgBFITQeUHvM5w6+OEK1cxiNvPd1ERZK8Kga1C8='":"")+"; img-src 'self' https: data:; connect-src 'self'"+(req.url.split('?')[0]==='/business'?" https://api.telegram.org":"")+"; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    reply.header('content-security-policy',"default-src 'self'; script-src 'self'; style-src 'self'"+(req.url.split('?')[0]==='/business'?" 'sha256-ZzewhgBFITQeUHvM5w6+OEK1cxiNvPd1ERZK8Kga1C8='":"")+"; img-src 'self' https: data:; connect-src 'self'"+(req.url.split('?')[0]==='/business'?" https://api.telegram.org wss://newapp.unagirolls.com":"")+"; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     if(req.url.startsWith('/api/'))reply.header('cache-control','no-store');
     if(config.production)reply.header('strict-transport-security','max-age=31536000');
   });

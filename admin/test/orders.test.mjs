@@ -36,6 +36,9 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
       return route.fulfill({body,contentType,headers:{'Content-Security-Policy':"default-src 'self';script-src 'self';style-src 'self';img-src 'self' data:"}});
     }
     let json=[];
+    if(path.endsWith('/published-menu/unagi-1'))json={revision:1,products:[{id:'p',name:'Ролл',priceMinor:12000}]};
+    if(path.endsWith('/catalog-quote/unagi-1'))json={subtotalMinor:12000};
+    if(path.endsWith('/mango/order'))errors.push('Demo submitted an order');
     if(path.endsWith('/mango/calls'))json={enabled:true,calls:[{id:'one',entry:'first',state:'Appeared',number:'+79000000011',name:'Тест звонка',orders:[]}]};
     if(path.endsWith('/mango/settings'))json={users:[{id:'u',name:'Имя'}],extensions:{u:'101'},configured:true,url:'https://unagi.test/api/mango/demo'};
     if(path==='/api/auth/me')json={id:'u',tenantId:'demo',role,name:'Тест',csrf:'test'};
@@ -112,6 +115,13 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
   await page.locator('[data-action=mango-settings]').click();
   assert.equal(await page.locator('#dialog-form [name=extension]').inputValue(),'101');
   await page.keyboard.press('Escape');
+  await page.locator('[data-action=mango-demo]').click();
+  await page.locator('#mango-test .primary').click();
+  await page.locator('#dialog-form [name=name]').fill('Тест');
+  await page.locator('#call-menu button').first().click();
+  await page.getByText('Проверить сумму',{exact:true}).click();
+  await page.getByText('Завершить тест',{exact:true}).click();
+  await page.locator('#dialog-form').waitFor({state:'hidden'});
   await shot('graphite-orders');
   for(const width of [761,1024,1218]){
     await page.setViewportSize({width,height:909});
