@@ -121,3 +121,5 @@
 .guest-order-block:first-of-type dd:first-of-type{color:#422b1f}
 .guest-order p.dim{overflow-wrap:anywhere}
 @media(max-width:500px){.guest-order-block dl>div{grid-template-columns:1fr;gap:2px}.guest-order-block dt{font-size:11px}}
+
+#incoming-mango{position:fixed;z-index:2000;right:18px;bottom:18px;width:min(350px,calc(100vw - 36px));padding:20px;border-top:4px solid #ee6815;box-shadow:0 12px 40px #0003;overflow-wrap:anywhere}#incoming-mango h2{margin:12px 0 6px}#incoming-mango p{margin:10px 0}

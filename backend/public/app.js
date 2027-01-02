@@ -64,7 +64,52 @@
   function table(headers,records){return `<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${records.map(r=>'<tr>'+r.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;}
   function panel(title,body,action=''){return `<section class="panel"><div class="panel-head"><h2>${esc(title)}</h2>${action}</div>${body}</section>`;}
   function heading(title,description,actions=''){return `<div class="page-head"><div><div class="eyebrow">${user.role==='platform'?'Разработчик / управление платформой':'Владелец / мой бизнес'}</div><h1>${esc(title)}</h1><p class="sub">${esc(description)}</p></div><div class="actions">${actions}</div></div>`;}
+  let mangoTimer,mangoGeneration=0;
+  const openedCalls=new Set(),hiddenCalls=new Set();
+  function stopCalls(){
+    mangoGeneration++;clearTimeout(mangoTimer);$('#incoming-mango')?.remove();
+  }
+  async function showCall(c){
+    if($('#modal dialog'))return toast('Сначала завершите работу с открытой карточкой');
+    openedCalls.add(c.entry);
+    if(c.orders.length===1)return orderDialog(c.orders[0].id);
+    if(c.orders.length)return dialog('Текущие заказы',c.orders.map(o=>button('Заказ № '+esc(o.number),'order','data-id="'+esc(o.id)+'"')).join(''));
+    const path=endpoint('mango/draft');
+    dialog('Новый заказ по телефону',notice(c.number,'Черновик не отправляется в iiko.')+
+      field('name','Имя',c.name,'text','required maxlength="100"')+field('address','Адрес','','text','maxlength="400"')+
+      '<label class="field"><span>Состав заказа и комментарий</span><textarea required maxlength="2000" name="items"></textarea></label>',
+      'Сохранить черновик',async f=>{await api(path,{method:'POST',body:{...formData(f),id:c.id}});close();toast('Черновик сохранён');});
+  }
+  async function watchCalls(generation){
+    if(!user||!['platform','owner','manager','operator'].includes(user.role)||generation!==mangoGeneration)return;
+    let delay=30000;
+    try{
+      const data=await api(endpoint('mango/calls'));
+      if(generation!==mangoGeneration)return;
+      if(data.enabled)delay=3000;
+      const call=data.calls?.find(c=>!hiddenCalls.has(c.id+c.state));
+      const old=$('#incoming-mango');
+      if(!call){old?.remove();return;}
+      const connected=call.state==='Connected';
+      if(old?.dataset.event!==call.id+call.state){
+        old?.remove();
+        const card=document.createElement('aside');
+        card.id='incoming-mango';card.className='panel';card.dataset.event=call.id+call.state;
+        card.setAttribute('role','status');
+        card.innerHTML='<small>MANGO OFFICE · '+(connected?'Разговор':call.state==='OnHold'?'Удержание':'Входящий звонок')+'</small><h2>'+esc(call.name||(call.known?'Гость':'Новый клиент'))+'</h2><strong>'+esc(call.number)+'</strong><p>'+
+          (call.orders.length?'Текущие заказы · '+call.orders.map(o=>'№ '+esc(o.number)).join(', '):'Новый заказ')+'</p>'+
+          (connected?'<button class="btn primary">Открыть карточку</button>':'<p>Ответьте на телефоне MANGO</p>')+' <button class="btn">Скрыть</button>';
+        card.lastElementChild.onclick=()=>{hiddenCalls.add(card.dataset.event);card.remove();};
+        if(connected)card.querySelector('.primary').onclick=()=>showCall(call).catch(e=>toast(e.message));
+        document.body.append(card);
+      }
+      if(connected&&!openedCalls.has(call.entry)&&!document.hidden&&!$('#modal dialog'))await showCall(call);
+    }catch{if(generation===mangoGeneration)$('#incoming-mango')?.remove();}
+    finally{if(generation===mangoGeneration)mangoTimer=setTimeout(()=>watchCalls(generation),delay);}
+  }
   function shell(){
+    stopCalls();
+    if(page==='orders')watchCalls(mangoGeneration);
     UnagiAdmin.dispose();
     UnagiAdmin.shell($('#app'),{nav:nav.filter(([key])=>allowed(key)),page,user,tenant,tenants,label,portalTitle:portalTitle()});
   }
@@ -119,6 +164,11 @@
         case 'orders':
           target.classList.add('order-workspace');
           target.innerHTML='<div class="order-strip"><div id="order-tabs"></div><span id="order-sync"></span><button data-action="refresh" aria-label="Обновить заказы" title="Обновить заказы"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6"/></svg></button></div><div id="order-search"></div><div class="order-statuses" aria-label="Статусы заказов"></div><div id="order-alerts" role="region" aria-label="Заказы, требующие внимания"></div><div id="order-results" aria-live="polite"></div>';
+          if(['owner','platform','manager','operator'].includes(user.role)){
+            const tools=document.createElement('div');tools.className='actions';
+            tools.innerHTML=button('Черновики звонков','mango-drafts')+(['owner','platform'].includes(user.role)?button('MANGO OFFICE','mango-settings'):'');
+            target.querySelector('#order-search').before(tools);
+          }
           paintSync();
           orderControls();
           UnagiAdmin.filters($('#order-search'),{values:orderFilters,branches:overview.branches,drill:reportDrill,from:filters.from,to:filters.to});
@@ -543,7 +593,7 @@
       });
     UnagiAdmin.details($('#order-details'),o,{rub,label,orderDate,date},actions);
   }
-  async function loginPage(){UnagiAdmin.dispose();user=null;UnagiAdmin.auth($('#app'),false);}
+  async function loginPage(){stopCalls();openedCalls.clear();hiddenCalls.clear();UnagiAdmin.dispose();user=null;UnagiAdmin.auth($('#app'),false);}
   let invitationToken=new URLSearchParams(location.hash.slice(1)).get('invite');
   if(invitationToken)history.replaceState(null,'',location.pathname);
   function invitationPage(){UnagiAdmin.dispose();UnagiAdmin.auth($('#app'),true);}
@@ -612,6 +662,21 @@
       const {preorders:previous,sort,dateBy,...remaining}=keep;
       orderFilters=preorders?{...remaining,preorders:'yes',dateBy:'delivery'}:{...remaining};
       orderStatuses=[];orderPage=1;await loadPage();
+    }
+    else if(a==='mango-drafts'){
+      const list=await api(endpoint('mango/drafts'));
+      dialog('Черновики звонков',list.length?list.map(d=>panel(d.name+' · '+d.number,'<p>'+esc(d.address)+'</p><p>'+esc(d.items)+'</p><small>'+esc(new Date(d.updated).toLocaleString('ru-RU'))+'</small>')).join(''):notice('Нет черновиков','Сохранённые телефонные заказы появятся здесь.'));
+    }
+    else if(a==='mango-settings'){
+      const path=endpoint('mango/settings'),s=await api(path);
+      if(path!==endpoint('mango/settings'))return;
+      const form=dialog('MANGO OFFICE',notice(s.configured?'API подключён':'Подключение АТС','Адрес внешней системы в MANGO · '+s.url)+
+        select('actor','Оператор',user.id,s.users.map(x=>[x.id,x.name]))+field('extension','Внутренний номер (пусто — отвязать)','','tel','pattern="[0-9]{1,12}"')+
+        field('key','Код ВАТС','','password','autocomplete="new-password"')+field('salt','Ключ подписи','','password','autocomplete="new-password"')+
+        notice('Приём звонков на телефоне','Оставьте оба ключа пустыми, если они уже сохранены. Для уведомлений держите раздел «Заказы» открытым.'),
+        'Проверить и сохранить',async f=>{const r=await api(path,{method:'POST',body:formData(f)});close();toast('Связь с MANGO установлена. Номеров: '+r.count);await loadPage();});
+      const fill=()=>{form.elements.extension.value=s.extensions[form.elements.actor.value]||'';};
+      form.elements.actor.onchange=fill;fill();
     }
     else if(a==='order')await orderDialog(b.dataset.id);
     else if(a==='brand-theme'){selectedBrand=b.dataset.id;page='appearance';await loadPage();}

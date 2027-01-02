@@ -22,6 +22,7 @@ import { registerMenuPublication } from './menu-publication.js';
 import { imageDirectory } from './menu-images.js';
 import { mkdir } from 'node:fs/promises';
 import {reconcile} from './courier-sbp.js';
+import {registerMango} from './mango.js';
 import {registerCouriers} from './couriers.js';
 import { registerAdmin } from './admin.js';
 import { registerOrders } from './orders.js';
@@ -54,7 +55,7 @@ export async function createApp(config,db){
     if(status>=500)process.stderr.write(JSON.stringify({time:new Date().toISOString(),event:'request_failed',requestId:req.id,route:req.routeOptions.url,code:error.code||'internal'})+'\n');
     reply.code(status).send({error:error.code||'internal',message:status===500?'Внутренняя ошибка. Код: '+req.id:error.message,requestId:req.id});
   });
-  registerAuth(app,db,config);registerCouriers(app,db,config);registerIcons(app,db,config);registerGuestSegments(app,db,config);registerPush(app,db,config);registerAccountDeletion(app,db,config);registerMessengerAuth(app,db,config);registerInvitations(app,db,config);registerAdmin(app,db,config);registerMenuPublication(app,db,config);registerCatalogCart(app,db,config);registerZones(app,db,config);registerCheckoutCheck(app,db,config);registerPaymentMappings(app,db,config);registerMenuVideos(app,db,config);registerOrders(app,db,config);registerOrderImport(app,db,config);registerReports(app,db);registerBilling(app,db);
+  registerAuth(app,db,config);registerCouriers(app,db,config);registerMango(app,db,config);registerIcons(app,db,config);registerGuestSegments(app,db,config);registerPush(app,db,config);registerAccountDeletion(app,db,config);registerMessengerAuth(app,db,config);registerInvitations(app,db,config);registerAdmin(app,db,config);registerMenuPublication(app,db,config);registerCatalogCart(app,db,config);registerZones(app,db,config);registerCheckoutCheck(app,db,config);registerPaymentMappings(app,db,config);registerMenuVideos(app,db,config);registerOrders(app,db,config);registerOrderImport(app,db,config);registerReports(app,db);registerBilling(app,db);
   app.get('/health',async()=>{await one(db,'SELECT 1 AS healthy');return {status:'ok'};});
   await app.register(staticFiles,{root:path.join(root,'public'),prefix:'/assets/',index:false,dotfiles:'deny'});
   await mkdir(videoDirectory,{recursive:true});
