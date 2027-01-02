@@ -155,10 +155,10 @@
             })).join('')+
             panel('На смене · '+accounts.filter(c=>c.started_at).length,accounts.length?table(['Курьер','Точка','Доступ','Смена','Заказы','Доставлено из заказов за 7 дней','На руках','Карта','Последняя связь','Действия'],accounts.map(c=>{
               const attr='data-id="'+esc(c.id)+'"';
-              return [esc(c.name)+'<br><small>'+esc(c.iiko_id)+'</small>',esc(branchName(c.branch_id)),!c.active?'Отключён':c.linked?'Подключён':'Нет сеанса',
+              return [esc(c.name)+'<br>'+esc(c.phone||'Вход по коду')+'<br><small>'+esc(c.iiko_id)+'</small>',esc(branchName(c.branch_id)),!c.active?'Отключён':c.linked?'Подключён':'Нет сеанса',
                 c.started_at?esc(new Date(c.started_at).toLocaleString('ru-RU')):'Вне смены',esc(c.jobs),esc(c.completed),((c.balance||0)/100).toFixed(2)+' ₽',c.position?'<a target="_blank" rel="noreferrer" href="https://yandex.ru/maps/?pt='+encodeURIComponent(c.position.lon+','+c.position.lat)+'&amp;z=16">'+esc(new Date(c.position.at).toLocaleTimeString('ru-RU'))+'</a>':'Нет координат',c.last_seen?esc(new Date(c.last_seen).toLocaleString('ru-RU')):'—',
-                button('Новый код','courier-issue',attr)+(c.active?button('Отключить','courier-disable',attr):'')+(c.started_at&&!c.jobs?button('Закрыть смену','courier-close',attr):'')];
-            })):notice('Курьеров пока нет','Добавьте сотрудника и передайте ему одноразовый код.'));
+                button('Телефон и пароль','courier-login',attr+' data-phone="'+esc(c.phone)+'"')+button('Новый код','courier-issue',attr)+(c.active?button('Отключить','courier-disable',attr):'')+(c.started_at&&!c.jobs?button('Закрыть смену','courier-close',attr):'')];
+            })):notice('Курьеров пока нет','Укажите телефон и задайте пароль для входа.'));
           return;
         }
         case 'team':return business(await api(endpoint('users')));
@@ -771,7 +771,7 @@
       }
     }
     else if(a==='courier-refresh')await loadPage();
-    else if(a==='courier-new'||['courier-disable','courier-issue','courier-close'].includes(a)){
+    else if(a==='courier-new'||['courier-login','courier-disable','courier-issue','courier-close'].includes(a)){
       const businessId=tenant;
       const save=async(path,body)=>{
         if(tenant!==businessId)return;
@@ -780,10 +780,13 @@
         close();await loadPage();
         if(result.code&&tenant===businessId)dialog('Одноразовый код',notice(result.code,'Передайте лично курьеру. Код действует 15 минут и показывается один раз.'));
       };
-      if(a==='courier-new'){
+      const loginFields=field('phone','Телефон для входа',b.dataset.phone||'','tel','required maxlength="32" placeholder="+7 900 000-00-00"')+field('password','Пароль · от 10 символов','','password','required minlength="10" maxlength="128" autocomplete="new-password"');
+      if(a==='courier-login'){
+        dialog('Телефон и пароль',notice('Текущий сеанс завершится','Передайте новый пароль курьеру лично.')+loginFields,'Сохранить',f=>save('couriers/'+encodeURIComponent(b.dataset.id),{...formData(f),action:'login'}));
+      }else if(a==='courier-new'){
         const points=overview.branches.filter(x=>x.data.active).map(x=>[x.id,x.data.name]);
         if(!points.length)return toast('Сначала включите точку');
-        dialog('Новый курьер',field('name','Имя','','text','required maxlength="100"')+select('branch','Точка',points[0][0],points)+field('iiko','UUID курьера в iiko','','text','required maxlength="36"'),'Получить код',f=>save('couriers',formData(f)));
+        dialog('Новый курьер',field('name','Имя','','text','required maxlength="100"')+select('branch','Точка',points[0][0],points)+field('iiko','UUID курьера в iiko','','text','required maxlength="36"')+loginFields,'Создать',f=>save('couriers',formData(f)));
       }else{
         const action=a.slice(8);
         const title={issue:'Выдать новый код и завершить старый сеанс?',disable:'Отключить доступ курьера?',close:'Закрыть смену?'}[action];

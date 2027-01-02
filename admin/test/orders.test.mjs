@@ -38,7 +38,7 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     let json=[];
     if(path==='/api/auth/me')json={id:'u',tenantId:'demo',role,name:'Тест',csrf:'test'};
     if(path==='/api/platform/tenants')json=[{id:'demo',name:'Тест'}];
-    if(path.endsWith('/couriers'))json=route.request().method()==='POST'?{code:'abc1234567890123'}:[{id:'a',name:'Курьер Иван',branch_id:'point',active:true,jobs:2,balance:12300,position:{lon:37,lat:55,at:Date.now()},pending:[{id:'p',kind:'incident',number:25,note:'Нет ответа'}]}];
+    if(path.endsWith('/couriers'))json=route.request().method()==='POST'?{id:'a'}:[{id:'a',name:'Курьер Иван',branch_id:'point',active:true,jobs:2,balance:12300,position:{lon:37,lat:55,at:Date.now()},pending:[{id:'p',kind:'incident',number:25,note:'Нет ответа'}]}];
     if(path.endsWith('/overview'))json={integrations:[],brands:[{id:'brand',data:{name:'Бренд',active:true}}],branches:[{id:'point',data:{name:'Точка',active:true,brandId:'brand',modes:{}}}],capabilities:{orders:'live'}};
     if(path.endsWith('/reports'))json={summary:{},byDay:[{label:'2027-01-01',value:1}],byBrand:[],byBranch:[{label:'Точка',value:1}],byStatus:[],byPayment:[],byFulfillment:[],byHour:[],products:[],unavailable:[]};
     if(path.endsWith('/reports'))Object.assign(json,{from:'2027-01-01',to:'2027-01-03',summary:{orderValue:18644000,orders:126,average:154000,completed:100,cancelled:11,transferred:6},byFulfillment:[{label:'delivery',value:79},{label:'pickup',value:47}],hourlyValue:[{label:'12',value:250000},{label:'13',value:300000}]});
@@ -203,8 +203,14 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
       await page.locator('[data-action=courier-new]').click();
       await page.locator('#dialog-form [name=name]').fill('Анна');
       await page.locator('#dialog-form [name=iiko]').fill('6a27dd4b-f648-4ac2-8e0d-d78e6a675e77');
-      await page.getByText('Получить код',{exact:true}).click();
-      await page.getByText('abc1234567890123',{exact:true}).waitFor();
+      await page.locator('#dialog-form [name=phone]').fill('+79000000001');
+      await page.locator('#dialog-form [name=password]').fill('example-only-123');
+      const created=page.waitForRequest(r=>r.url().endsWith('/couriers')&&r.method()==='POST');
+      await page.locator('#dialog-form').getByText('Создать',{exact:true}).click();
+      assert.equal((await created).postDataJSON().phone,'+79000000001');
+      await page.locator('#dialog-form').waitFor({state:'hidden'});
+      await page.locator('[data-action=courier-login]').click();
+      await page.locator('#dialog-form [name=password]').waitFor();
       await page.keyboard.press('Escape');
     }
     if(key==='brands'){

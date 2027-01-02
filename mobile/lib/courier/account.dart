@@ -21,6 +21,8 @@ class CourierAccount extends StatefulWidget {
 }
 
 class _Account extends State<CourierAccount> with WidgetsBindingObserver {
+  bool byCode = false;
+  final phone = TextEditingController(), password = TextEditingController();
   final code = TextEditingController();
   String? bearer, error;
   bool busy = true, foreground = true;
@@ -194,6 +196,8 @@ class _Account extends State<CourierAccount> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     timer?.cancel();
+    phone.dispose();
+    password.dispose();
     code.dispose();
     super.dispose();
   }
@@ -215,7 +219,13 @@ class _Account extends State<CourierAccount> with WidgetsBindingObserver {
         bearer = null;
         shift = null;
         await _vault.delete(key: _key);
-        throw const FormatException('Запросите новый код в кабинете.');
+        throw FormatException(
+          path == 'login'
+              ? 'Неверный телефон или пароль.'
+              : path == 'activate'
+              ? 'Проверьте код подключения.'
+              : 'Войдите снова.',
+        );
       }
       if (r.statusCode == 409) {
         throw FormatException(
@@ -251,13 +261,26 @@ class _Account extends State<CourierAccount> with WidgetsBindingObserver {
     try {
       if (action == 'activate') {
         final value = code.text.trim();
-        if (!RegExp(r'^[a-fA-F0-9]{16}$').hasMatch(value)) {
+        if (byCode && !RegExp(r'^[a-fA-F0-9]{16}$').hasMatch(value)) {
           throw const FormatException('Код состоит из 16 символов.');
         }
-        final result = await request('activate', {'code': value});
+        final digits = phone.text.replaceAll(RegExp(r'\D'), '');
+        if (!byCode && !RegExp(r'^(?:[78])?\d{10}$').hasMatch(digits)) {
+          throw const FormatException('Введите номер телефона.');
+        }
+        if (!byCode && password.text.trim().length < 10) {
+          throw const FormatException('Введите пароль от 10 символов.');
+        }
+        final result = byCode
+            ? await request('activate', {'code': value})
+            : await request('login', {
+                'phone': digits,
+                'password': password.text,
+              });
         bearer = result['token'];
         await _vault.write(key: _key, value: bearer);
         if (mounted) {
+          password.clear();
           code.clear();
         }
         action = 'read';
@@ -373,29 +396,61 @@ class _Account extends State<CourierAccount> with WidgetsBindingObserver {
                 ),
               ),
             if (bearer == null && !busy) ...[
-              Text(
-                'Подключить устройство',
-                style: theme.textTheme.headlineSmall,
-              ),
+              Text('Вход для курьера', style: theme.textTheme.headlineSmall),
               const SizedBox(height: 10),
-              const Text(
-                'Получите одноразовый код у владельца в разделе «Курьеры». Он действует 15 минут.',
+              Text(
+                byCode
+                    ? 'Введите одноразовый код из кабинета.'
+                    : 'Введите номер телефона и пароль, который вам выдал администратор.',
               ),
               const SizedBox(height: 20),
-              TextField(
-                controller: code,
-                autocorrect: false,
-                enableSuggestions: false,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Код подключения',
-                  border: OutlineInputBorder(borderRadius: appCorners),
+              if (!byCode) ...[
+                TextField(
+                  controller: phone,
+                  keyboardType: TextInputType.phone,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Телефон',
+                    hintText: '+7 900 000-00-00',
+                    border: OutlineInputBorder(borderRadius: appCorners),
+                  ),
                 ),
-              ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: password,
+                  obscureText: true,
+                  enableSuggestions: false,
+                  autocorrect: false,
+                  onSubmitted: (_) => sync('activate'),
+                  decoration: const InputDecoration(
+                    labelText: 'Пароль',
+                    border: OutlineInputBorder(borderRadius: appCorners),
+                  ),
+                ),
+              ] else
+                TextField(
+                  controller: code,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Код подключения',
+                    border: OutlineInputBorder(borderRadius: appCorners),
+                  ),
+                ),
               const SizedBox(height: 12),
               FilledButton(
                 onPressed: () => sync('activate'),
                 child: const Text('Войти'),
+              ),
+              TextButton(
+                onPressed: () => setState(() {
+                  byCode = !byCode;
+                  error = null;
+                  password.clear();
+                  code.clear();
+                }),
+                child: Text(byCode ? 'Войти по телефону' : 'Войти по коду'),
               ),
               TextButton(
                 onPressed: () => Navigator.pop(context),

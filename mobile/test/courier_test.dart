@@ -13,7 +13,13 @@ void main() {
       app.Courier(await SharedPreferences.getInstance(), accountFirst: true),
     );
     await t.pumpAndSettle();
-    expect(find.text('Подключить устройство'), findsOneWidget);
+    expect(find.text('Вход для курьера'), findsOneWidget);
+    expect(find.text('Пароль'), findsOneWidget);
+    await t.tap(find.text('Войти'));
+    await t.pumpAndSettle();
+    expect(find.text('Введите номер телефона.'), findsOneWidget);
+    await t.tap(find.text('Войти по коду'));
+    await t.pumpAndSettle();
     await t.tap(find.text('Войти'));
     await t.pumpAndSettle();
     expect(find.text('Код состоит из 16 символов.'), findsOneWidget);

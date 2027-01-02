@@ -2,11 +2,22 @@ import {begin,enabled} from './courier-sbp.js';
 import {operations,resolve,summary,lastFix} from './courier-operations.js';
 import {z} from 'zod';
 import {one,rows,record} from './db.js';
-import {hash,id,token,need,unseal} from './security.js';
+import {phone,seal,keyedHash,passwordHash,checkPassword,hash,id,token,need,unseal} from './security.js';
 import {audit} from './audit.js';
 import {throttle} from './auth.js';
 import {orderDetails} from './order-details.js';
 
+const loginPhone=z.string().trim().max(32).regex(/^[+0-9 ()-]+$/).transform(v=>{
+  const digits=v.replace(/\D/g,'');
+  return phone(digits.length===10?'7'+digits:digits);
+});
+const credentials=z.object({phone:loginPhone,password:z.string().min(10).max(128).refine(v=>v.trim().length>=10)});
+const loginKey=(p,key)=>keyedHash('courier:'+p,key);
+async function setLogin(tx,account,b,key){
+  await tx.query(`UPDATE courier_accounts SET login_hash=$2,phone_cipher=$3,password_hash=$4,
+    activation_hash=NULL,session_hash=NULL,session_until=NULL,position_encrypted=NULL,route=DEFAULT WHERE id=$1`,
+    [account,loginKey(b.phone,key),seal(b.phone,key),await passwordHash(b.password)]);
+}
 const assigned = `o.tenant_id=c.tenant_id AND o.branch_id=c.branch_id
  AND o.data->>'assignedCourierId'=c.iiko_id AND o.mode='live'
  AND o.data->>'fulfillment'='delivery' AND o.status IN ('accepted','preparing','ready','delivering')`;
@@ -39,7 +50,7 @@ export function registerCouriers(app,db,config){
   });
   app.get(admin,async req=>{
     const tenant=await scope(app,req);
-    const accounts=await rows(db,`SELECT c.position_encrypted,c.id,c.name,c.branch_id,c.iiko_id,c.active,c.started_at,c.last_seen,
+    const accounts=await rows(db,`SELECT c.phone_cipher,c.position_encrypted,c.id,c.name,c.branch_id,c.iiko_id,c.active,c.started_at,c.last_seen,
       c.session_until>now() AS linked,
       (SELECT count(*)::int FROM orders o WHERE o.tenant_id=c.tenant_id AND o.branch_id=c.branch_id
         AND o.mode='live' AND o.data->>'fulfillment'='delivery' AND o.data->>'assignedCourierId'=c.iiko_id
@@ -49,7 +60,7 @@ export function registerCouriers(app,db,config){
     const bank=await rows(db,`SELECT p.courier_id,p.reference,p.amount,p.state,o.data->>'number' AS number
       FROM courier_sbp p JOIN orders o ON o.id=p.order_id WHERE o.tenant_id=$1
       AND (p.state IN ('review','initializing','pending') OR (p.state='confirmed' AND o.payment_status<>'paid')) ORDER BY p.created_at`,[tenant]);
-    return Promise.all(accounts.map(async ({position_encrypted,...c})=>({...c,
+    return Promise.all(accounts.map(async ({phone_cipher,position_encrypted,...c})=>({...c,phone:phone_cipher?unseal(phone_cipher,config.key):'',
       bank:bank.filter(p=>p.courier_id===c.id),
       position:c.active&&c.linked&&c.started_at&&c.jobs?lastFix(position_encrypted,config.key):null,
       ...await summary(db,c,config.key)})));
@@ -57,7 +68,7 @@ export function registerCouriers(app,db,config){
   app.post(admin,async req=>{
     const tenant=await scope(app,req);
     const b=z.object({name:z.string().trim().min(1).max(100),branch:z.string().min(1),
-      iiko:z.string().trim().uuid().toLowerCase()}).strict().parse(req.body);
+      iiko:z.string().trim().uuid().toLowerCase(),...credentials.partial().shape}).strict().refine(v=>!!v.phone===!!v.password).parse(req.body);
     return db.transaction(async tx=>{
       const branch=await record(tx,tenant,'branch',b.branch);
       need(branch?.data.active,400,'Выберите действующую точку');
@@ -66,22 +77,42 @@ export function registerCouriers(app,db,config){
         VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING id`,
         [account,tenant,b.branch,b.name,b.iiko]),409,'Этот курьер уже зарегистрирован');
       await audit(tx,tenant,req.user.id,'courier.create',account,{branch:b.branch});
+      if(b.phone){await setLogin(tx,account,b,config.key);return {id:account};}
       return issue(tx,account);
     });
   });
   app.post(admin+'/:id',async req=>{
     const tenant=await scope(app,req);
-    const {action}=z.object({action:z.enum(['disable','issue','close','resolve'])}).parse(req.body);
+    const {action}=z.object({action:z.enum(['disable','issue','close','resolve','login'])}).parse(req.body);
     return db.transaction(async tx=>{
       const c=await one(tx,'SELECT * FROM courier_accounts WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[tenant,req.params.id]);
       need(c,404,'Курьер не найден');
       await audit(tx,tenant,req.user.id,'courier.'+action,c.id);
+      if(action==='login'){await setLogin(tx,c.id,credentials.parse(req.body),config.key);return {ok:true};}
       if(action==='resolve'){await resolve(tx,c,req.body,req.user.id);return {ok:true};}
       if(action==='issue')return issue(tx,c.id);
       if(action==='close')await closeShift(tx,c);
       else await tx.query('UPDATE courier_accounts SET active=false,route=DEFAULT,position_encrypted=NULL,session_hash=NULL,activation_hash=NULL,session_until=NULL WHERE id=$1',[c.id]);
       return {ok:true};
     });
+  });
+  app.post('/api/courier/login',async req=>{
+    await throttle(db,'courier-ip:'+hash(req.ip),30);
+    const b=credentials.parse(req.body);
+    const key=loginKey(b.phone,config.key);
+    await throttle(db,'courier-login:'+key,12);
+    const account=await one(db,'SELECT id,password_hash FROM courier_accounts WHERE login_hash=$1 AND active',[key]);
+    const valid=await checkPassword(b.password,account?.password_hash);
+    need(valid&&account,401,'Неверный телефон или пароль');
+    const bearer=token();
+    const saved=await one(db,`UPDATE courier_accounts SET session_hash=$2,session_until=now()+interval '30 days',
+      activation_hash=NULL,position_encrypted=NULL,route=DEFAULT
+      WHERE id=$1 AND active AND password_hash=$3 AND login_hash=$4 AND EXISTS(
+      SELECT 1 FROM records r WHERE r.tenant_id=courier_accounts.tenant_id AND r.kind='branch'
+      AND r.id=courier_accounts.branch_id AND r.data->>'active'='true') RETURNING id`,
+      [account.id,hash(bearer),account.password_hash,key]);
+    need(saved,401,'Неверный телефон или пароль');
+    return {token:bearer};
   });
   app.post('/api/courier/activate',async req=>{
     await throttle(db,'courier:'+hash(req.ip),20);
