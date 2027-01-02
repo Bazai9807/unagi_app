@@ -198,6 +198,7 @@ for(const role of ['owner','platform'])test('Orders and filters as '+role,async 
     if(process.env.UNAGI_UI_PREVIEWS&&role==='platform')await page.screenshot({path:process.env.UNAGI_UI_PREVIEWS+'/'+key+'.png'});
 
     if(key==='couriers'){
+      assert.equal(await page.locator('.sidebar [data-page="couriers"] svg').count(),1);
       await page.getByText('Курьер Иван').first().waitFor();
       await page.locator('#content .notice').filter({hasText:'Нет ответа'}).waitFor();
       assert.equal(await page.locator('[data-action=courier-resolve]').count(),3);
